@@ -1,0 +1,13 @@
+
+type Query {
+  todos: [Todo!]!
+  rssSourceList: [RssSource!]!
+
+  viewFetchedNotes: [Note!]!
+}
+
+type Mutation {
+  createTodo(input: NewTodo!): Todo!
+  addRssSource(input: NewRssSource!):RssSource!
+  fetchNotes: FetchResult!
+}

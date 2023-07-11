@@ -1,6 +1,24 @@
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
+.project
+.classpath
+*.iml
+.idea
+.factorypath
+
+bin/
+.DS_Store
+ObjectStore
+
+*.swp
+*.swo
+*.dump
+*.local
+
+*.tar.gz
+
+.history
+
+__debug_bin
+
 # Binaries for programs and plugins
 *.exe
 *.exe~
@@ -18,4 +36,14 @@
 # vendor/
 
 # Go workspace file
-go.work
+#go.work
+
+# trailing * matters
+/core/*
+!/core/schema
+
+/tmp
+
+nutsdb
+
+*.zip

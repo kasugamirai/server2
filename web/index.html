@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <title>Welcome</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.tailwindcss.com?plugins=forms,typography,aspect-ratio,line-clamp"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+
+<body class="bg-slate-300">
+  <section class="px-6 bg-slate-300 py-6 mx-auto max-w-7xl">
+    <h2 class="mb-2 text-center text-3xl font-extrabold leading-tight text-gray-900">页面导航</h2>
+    <p class="mb-20 text-center text-lg text-gray-500"></p>
+    <div class="grid grid-cols-3 gap-12">
+
+      <div class="bg-slate-400 px-1 py-1">
+        <a href="/web/swagger-ui/index.html"></a>
+        <h2 class="mb-2 text-lg font-semibold text-gray-900">
+          <a href="/web/swagger-ui/index.html" class="text-gray-900 hover:text-purple-700">Swagger UI</a>
+        </h2>
+        <p class="mb-3 text-sm font-normal text-gray-700">传统OpenAPI客户端</p>
+      </div>
+
+      <div class="bg-slate-400 px-1 py-1">
+        <a href="/web/doc/index.html"></a>
+        <h2 class="mb-2 text-lg font-semibold text-gray-900">
+          <a href="/web/doc/index.html" class="text-gray-900 hover:text-purple-700">RAPI UI</a>
+        </h2>
+        <p class="mb-3 text-sm font-normal text-gray-700">另外一个OpenAPI UI</p>
+      </div>
+
+    </div>
+
+    <!-- <div
+      class="flex flex-col items-center justify-center mt-20 space-x-0 space-y-2 md:space-x-2 md:space-y-0 md:flex-row">
+      <a href="#" class="w-full rounded-full btn btn-light btn-xl md:w-auto">Previous Page</a>
+      <a href="#" class="w-full rounded-full btn btn-light btn-xl md:w-auto">Next Page</a>
+    </div> -->
+
+  </section>
+
+
+</body>
+
+</html>

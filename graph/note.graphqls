@@ -1,0 +1,13 @@
+
+type Note {
+  id: ID!
+  text: String!
+  source: String!
+}
+
+
+type FetchResult {
+  ok: Boolean!
+  count: Int!
+}
+

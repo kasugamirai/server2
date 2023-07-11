@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Swagger UI</title>
+
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/4.14.3/swagger-ui.css"
+    integrity="sha512-n2x79hahu4UUkv+ltJkOSoSLVsc4x6qgFuMHFdATzk9NNjnl9DqQCrTrAaIkqsExMFphJPnnKlcjaPjFYxmNeA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <style>
+    html {
+      box-sizing: border-box;
+      overflow: -moz-scrollbars-vertical;
+      overflow-y: scroll;
+    }
+
+    *,
+    *:before,
+    *:after {
+      box-sizing: inherit;
+    }
+
+    body {
+      margin: 0;
+      background: #fafafa;
+    }
+  </style>
+  <link rel="icon" type="image/png" href="./favicon-32x32.png" sizes="32x32" />
+</head>
+
+<body>
+  <div id="swagger-ui"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/4.14.3/swagger-ui-bundle.js"
+    integrity="sha512-aEiOdJ8F7gzgO4EmhNK3u8ShxmmVhZCAZQpyHgL6HP54OiTgHl+wyy3Qyssh7qsbOPcEpmCdZ4Utx/VkeAJWtQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/4.14.3/swagger-ui-standalone-preset.js"
+    integrity="sha512-GO9pqUSumr2uSp98BbJTPJRZWj0dp9tVbw14Tl4xgijH6sY6D7Hg4pOofV7GOAYQBQm73uONRAH4PHcFURGqBQ=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script>
+    window.onload = function () {
+      window.ui = SwaggerUIBundle({
+        url: "/web/openapi.json",
+        urls: [
+          { name: "DMS", url: "/web/openapi.json" },
+          { name: "Java DMS", url: "http://localhost:5286/q/openapi" },
+        ],
+        dom_id: '#swagger-ui',
+        deepLinking: true,
+        persistAuthorization: true,
+        presets: [
+          SwaggerUIBundle.presets.apis,
+          SwaggerUIStandalonePreset
+        ],
+        plugins: [
+          SwaggerUIBundle.plugins.DownloadUrl
+        ],
+        layout: "StandaloneLayout"
+      });
+    };
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,16 @@
+type RssSource {
+  id: ID!
+  url: String!
+  name: String!
+  desc: String!
+  note: String!
+  enable: Boolean!
+}
+
+input NewRssSource {
+  url: String!
+  name: String!
+  desc: String!
+  note: String!
+  enable: Boolean!
+}
