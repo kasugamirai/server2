@@ -29,6 +29,7 @@ func (Event) Fields() []ent.Field {
 func (Event) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("pubkey"),
+		index.Fields("kind"),
 		index.Fields("created_at"),
 	}
 }
