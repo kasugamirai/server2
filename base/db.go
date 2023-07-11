@@ -8,7 +8,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 
 	// db driver provider. 通过 db/sql标准接口使用 pgx库时必须导入此依赖
-	_ "github.com/jackc/pgx/v5"
+	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/rs/zerolog/log"
 )

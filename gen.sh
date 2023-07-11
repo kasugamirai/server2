@@ -49,8 +49,9 @@ function graphql_code_gen() {
 }
 
 function entgo_code_gen() {
+    local target=$1
     gum spin --show-output --spinner dot --title "Generating entgo Code..." \
-        -- go run cmd/gen/main.go core &&
+        -- go run cmd/gen/main.go "${target}" &&
         echo "code gen ok" || echo 'code gen failed'
 }
 
@@ -61,14 +62,18 @@ function main() {
 * 按照提示进行即可.
 EOF
     if [[ $# -eq 0 ]]; then
-        action=$(gum choose "entgo code gen" "GraphQL code gen" "quit")
+        action=$(gum choose "entgo code gen nobot" \
+          "entgo code gen eve" \
+          "GraphQL code gen" "quit")
     else
         action="entgo code gen"
     fi
     if [[ $action == "GraphQL code gen" ]]; then
         graphql_code_gen
-    elif [[ $action == "entgo code gen" ]]; then
-        entgo_code_gen
+    elif [[ $action == "entgo code gen nobot" ]]; then
+        entgo_code_gen "nobot"
+    elif [[ $action == "entgo code gen eve" ]]; then
+        entgo_code_gen "eve"
     elif [[ $action == "quit" ]]; then
         exit
     else

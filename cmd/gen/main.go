@@ -29,11 +29,11 @@ func main() {
 	})
 
 	flag.Bool("h", false, "show help")
-	gen := flag.Bool("a", false, "for go generate go sum entry")
+	demoFlag := flag.Bool("a", false, "for go generate go sum entry")
 	flag.Parse()
 	svc := flag.Arg(0)
 
-	if *gen {
+	if *demoFlag {
 		gqlgenDemo()
 	}
 
@@ -47,6 +47,8 @@ func main() {
 	switch svc {
 	case "core":
 		entgen("core")
+	case "eve":
+		entgen("eve")
 	default:
 		log.Warn().Str("service", svc).Msg("unknown service")
 	}
