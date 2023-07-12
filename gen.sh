@@ -43,7 +43,7 @@ function input_version() {
 
 function graphql_code_gen() {
     gum spin --show-output --spinner dot --title "Generating GraphQL Code..." \
-        -- go run github.com/99designs/gqlgen@v0.17.33 generate . &&
+        -- go run github.com/99designs/gqlgen@v0.17.34 generate . &&
         echo "code gen ok" || echo 'code gen failed'
 
 }
@@ -63,8 +63,8 @@ function main() {
 EOF
     if [[ $# -eq 0 ]]; then
         action=$(gum choose "entgo code gen nobot" \
-          "entgo code gen eve" \
-          "GraphQL code gen" "quit")
+            "entgo code gen eve" \
+            "GraphQL code gen" "quit")
     else
         action="entgo code gen"
     fi

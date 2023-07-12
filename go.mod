@@ -5,25 +5,25 @@ go 1.20
 require (
 	entgo.io/contrib v0.4.5
 	entgo.io/ent v0.12.3
-	github.com/99designs/gqlgen v0.17.33
+	github.com/99designs/gqlgen v0.17.34
 	github.com/JohannesKaufmann/html-to-markdown v1.4.0
 	github.com/benbjohnson/hashfs v0.2.1
 	github.com/carlmjohnson/requests v0.23.4
 	github.com/go-chi/chi/v5 v5.0.8
 	github.com/go-chi/cors v1.2.1
 	github.com/go-chi/httplog v0.3.0
-	github.com/jackc/pgx/v5 v5.4.1
+	github.com/jackc/pgx/v5 v5.4.2
 	github.com/joeshaw/envdecode v0.0.0-20200121155833-099f1fc765bd
 	github.com/mmcdole/gofeed v1.2.1
-	github.com/nbd-wtf/go-nostr v0.18.12
-	github.com/nutsdb/nutsdb v0.12.2
+	github.com/nbd-wtf/go-nostr v0.19.4
+	github.com/nutsdb/nutsdb v0.12.3
 	github.com/pkg/errors v0.9.1
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/rs/zerolog v1.29.1
 	github.com/samber/lo v1.38.1
 	github.com/spf13/cobra v1.7.0
 	github.com/spf13/pflag v1.0.5
-	github.com/vektah/gqlparser/v2 v2.5.3
+	github.com/vektah/gqlparser/v2 v2.5.6
 	github.com/yuin/goldmark v1.5.4
 	gopkg.in/yaml.v2 v2.4.0
 )

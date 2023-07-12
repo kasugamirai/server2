@@ -52,3 +52,5 @@ nutsdb
 *.zip
 
 *-env
+
+/scripts/*.json

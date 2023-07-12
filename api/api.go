@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/carlmjohnson/requests"
@@ -123,7 +126,6 @@ func (h *AppHandler) Dev(ctx context.Context) error {
 
 var (
 	CurrentRelayPool *nostr.SimplePool
-	BotStop          = false
 )
 
 func BotMain() {
@@ -138,7 +140,12 @@ func BotMain() {
 	if err != nil {
 		log.Err(err).Send()
 	}
-	defer db.Close()
+	defer func(db *nutsdb.DB) {
+		err := db.Close()
+		if err != nil {
+			log.Err(err).Msg("close nuts db failed")
+		}
+	}(db)
 
 	err = db.View(func(tx *nutsdb.Tx) error {
 		if e, err := tx.Get(defaultBucket, key_knownPubKeys); err == nil {
@@ -152,84 +159,50 @@ func BotMain() {
 	if err != nil {
 		return
 	}
-	for k, _ := range knownPubKeys {
+	for k := range knownPubKeys {
 		log.Info().Str("pubkey", k).Msg("known user")
 	}
 
-	for {
-		log.Info().
-			Str("pubkey", botPubKeyHex).
-			Strs("relay list", botRelayList).
-			Msg("---> start to subscribe")
+	go func() {
 
-		since := time.Now().Add(-time.Second * 30)
-		// since := time.Now().Add(-time.Hour * 1)
-		filterList := nostr.Filters{
-			nostr.Filter{
-				Kinds: []int{
-					nostr.KindEncryptedDirectMessage,
-					// nostr.KindTextNote,
+		for {
+			log.Info().
+				Str("pubkey", botPubKeyHex).
+				Strs("relay list", botRelayList).
+				Msg("---> start to subscribe")
+
+			since := time.Now().Add(-time.Second * 30)
+			// since := time.Now().Add(-time.Hour * 1)
+			filterList := nostr.Filters{
+				nostr.Filter{
+					Kinds: []int{
+						nostr.KindEncryptedDirectMessage,
+						// nostr.KindTextNote,
+					},
+					Since: lo.ToPtr(nostr.Timestamp(since.Unix())),
+					Tags: nostr.TagMap{
+						"p": []string{botPubKeyHex},
+					},
 				},
-				Since: lo.ToPtr(nostr.Timestamp(since.Unix())),
-				Tags: nostr.TagMap{
-					"p": []string{botPubKeyHex},
-				},
-			},
+			}
+
+			botRelayPool := nostr.NewSimplePool(context.Background())
+			CurrentRelayPool = botRelayPool
+			eventChan := botRelayPool.SubMany(ctx, botRelayList, filterList)
+
+			for event := range eventChan {
+				go ProcessDMEvent(botRelayPool, db, event)
+			}
+
+			log.Info().Msg("<--- read event from chan finished")
+			log.Info().Msg("sleep and then keep running")
+			time.Sleep(time.Second * 5)
 		}
+	}()
 
-		botRelayPool := nostr.NewSimplePool(context.Background())
-		CurrentRelayPool = botRelayPool
-		eventChan := botRelayPool.SubMany(ctx, botRelayList, filterList)
-
-		// 这里不需要再检查relay状态了
-		/*
-			go func() {
-				// note: 当前subMany返回时, ensure relay还没有结束, 所以这里还不能开始检查
-				// 必须修改relay pool的实现, 等确认连接成功之后,才开始检查关闭.
-				// 当前先这样work around
-				time.Sleep(time.Second * 10)
-
-				wg := sync.WaitGroup{}
-				log.Trace().Msg("[relay conn error check] start relay pool error checking goroutine")
-				for _, botRelay := range botRelayPool.Relays {
-					wg.Add(1)
-					go func(relay *nostr.Relay) {
-						for {
-							if relay.ConnectionError != nil {
-								log.Trace().
-									Err(relay.ConnectionError).
-									Msg("[relay conn error check] error found, wait group done")
-								wg.Done()
-								return
-							} else {
-								time.Sleep(time.Second * 1)
-							}
-						}
-					}(botRelay)
-				}
-
-				log.Trace().Msg("[relay conn error check] wait for all routine finished")
-				wg.Wait()
-				log.Trace().Msg("[relay conn error check] close event chan")
-				// github.com/nbd-wtf/go-nostr@v0.18.12/pool.go:85
-				// 本来就会close chan, 这里不能擅自关闭
-				//close(eventChan)
-			}()
-		*/
-
-		for event := range eventChan {
-			go ProcessDMEvent(botRelayPool, db, event)
-		}
-		log.Info().Msg("<--- event chan finished")
-
-		if BotStop {
-			log.Info().Msg("bot stop set, returning")
-			return
-		}
-
-		log.Info().Msg("sleep and then keep running")
-		time.Sleep(time.Second * 5)
-	}
+	var gracefulShutdown = make(chan os.Signal, 1)
+	signal.Notify(gracefulShutdown, syscall.SIGQUIT, syscall.SIGINT, syscall.SIGTERM)
+	<-gracefulShutdown
 }
 
 func ProcessDMEvent(relayPool *nostr.SimplePool, db *nutsdb.DB, event *nostr.Event) {
