@@ -110,9 +110,9 @@ func main() {
 			Str("db", config.DbURL).
 			Msg("Create/migrate db schema failed.")
 	}
-	//if err := importRelays(entClient.Debug()); err != nil {
-	//	log.Err(err).Msg("import relays failed")
-	//}
+	if err := importRelays(entClient.Debug()); err != nil {
+		log.Err(err).Msg("import relays failed")
+	}
 
 	ctx := context.Background()
 

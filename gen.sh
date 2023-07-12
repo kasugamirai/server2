@@ -71,7 +71,7 @@ EOF
     if [[ $action == "GraphQL code gen" ]]; then
         graphql_code_gen
     elif [[ $action == "entgo code gen nobot" ]]; then
-        entgo_code_gen "nobot"
+        entgo_code_gen "core"
     elif [[ $action == "entgo code gen eve" ]]; then
         entgo_code_gen "eve"
     elif [[ $action == "quit" ]]; then
