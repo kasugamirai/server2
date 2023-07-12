@@ -62,15 +62,17 @@ function main() {
 * 按照提示进行即可.
 EOF
     if [[ $# -eq 0 ]]; then
-        action=$(gum choose "entgo code gen nobot" \
+        action=$(gum choose \
             "entgo code gen eve" \
-            "GraphQL code gen" "quit")
+            "entgo code gen core" \
+            "GraphQL code gen" \
+            "quit")
     else
         action="entgo code gen"
     fi
     if [[ $action == "GraphQL code gen" ]]; then
         graphql_code_gen
-    elif [[ $action == "entgo code gen nobot" ]]; then
+    elif [[ $action == "entgo code gen core" ]]; then
         entgo_code_gen "core"
     elif [[ $action == "entgo code gen eve" ]]; then
         entgo_code_gen "eve"

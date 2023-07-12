@@ -16,18 +16,21 @@ type Relay struct{ ent.Schema }
 
 func (Event) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("id"),
-		field.String("pubkey"),
+		field.Int64("id"),
+		field.Bytes("event_id"),
+		field.Bytes("pubkey"),
 		field.Time("created_at"),
+		field.Time("deleted_at").Optional().Nillable(),
 		field.Int64("kind"),
 		field.JSON("tags", [][]string{}).Default([][]string{}),
 		field.String("content").Default(""),
-		field.String("sig").Default(""),
+		field.Bytes("sig"),
 	}
 }
 
 func (Event) Indexes() []ent.Index {
 	return []ent.Index{
+		index.Fields("event_id").Unique(),
 		index.Fields("pubkey"),
 		index.Fields("kind"),
 		index.Fields("created_at"),

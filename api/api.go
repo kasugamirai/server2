@@ -124,10 +124,6 @@ func (h *AppHandler) Dev(ctx context.Context) error {
 	return nil
 }
 
-var (
-	CurrentRelayPool *nostr.SimplePool
-)
-
 func BotMain() {
 	ctx := context.Background()
 
@@ -187,7 +183,6 @@ func BotMain() {
 			}
 
 			botRelayPool := nostr.NewSimplePool(context.Background())
-			CurrentRelayPool = botRelayPool
 			eventChan := botRelayPool.SubMany(ctx, botRelayList, filterList)
 
 			for event := range eventChan {
