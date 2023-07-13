@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/hex"
+
 	"entgo.io/ent/dialect/sql"
 	"freefrom.space/nobot/base"
 	"freefrom.space/nobot/eve"
@@ -16,8 +17,6 @@ import (
 	"github.com/rs/zerolog/pkgerrors"
 	"github.com/samber/lo"
 	"gopkg.in/yaml.v2"
-	"os/signal"
-	"syscall"
 
 	"os"
 	"strings"
@@ -73,7 +72,7 @@ type (
 	}
 )
 
-func importRelays(client *eve.Client) error {
+func ImportRelays(client *eve.Client) error {
 	relays := Relays{}
 	fileContent, err := os.ReadFile("data/relays.yaml")
 	if err != nil {
@@ -98,15 +97,15 @@ func importRelays(client *eve.Client) error {
 var (
 	nostrBandTopRelay = []string{
 		"wss://freerelay.xyz",
-		"wss://relay.nostr.band",
 		"wss://relay.damus.io",
-		"wss://atlas.nostr.land",
-		"wss://brb.io",
-		"wss://eden.nostr.land",
-		"wss://no.str.cr",
 		"wss://nos.lol",
 		"wss://nostr-pub.semisol.dev",
 		"wss://nostr-pub.wellorder.net",
+		"wss://atlas.nostr.land",
+		"wss://relay.nostr.band",
+		"wss://brb.io",
+		"wss://eden.nostr.land",
+		"wss://no.str.cr",
 		"wss://nostr-relay.wlvs.space",
 		"wss://nostr.bitcoiner.social",
 		"wss://nostr.fmt.wiz.biz",
@@ -152,7 +151,7 @@ func main() {
 			Str("db", config.DbURL).
 			Msg("Create/migrate db schema failed.")
 	}
-	//if err := importRelays(entClient.Debug()); err != nil {
+	//if err := ImportRelays(entClient.Debug()); err != nil {
 	//	log.Err(err).Msg("import relays failed")
 	//}
 
@@ -171,52 +170,109 @@ func main() {
 		return relay.URL
 	})
 	if true {
-		relayList = nostrBandTopRelay[:2]
+		relayList = nostrBandTopRelay[1:2]
 	}
 
 	relayPool := nostr.NewSimplePool(ctx)
-	go fetchEvents(relayPool, relayList, entClient)
+	// go fetchEvents(relayPool, relayList, entClient)
+	fetchEvents(relayPool, relayList, entClient)
 
-	var gracefulShutdown = make(chan os.Signal, 1)
-	signal.Notify(gracefulShutdown, syscall.SIGQUIT, syscall.SIGINT, syscall.SIGTERM)
-	<-gracefulShutdown
+	// var gracefulShutdown = make(chan os.Signal, 1)
+	// signal.Notify(gracefulShutdown, syscall.SIGQUIT, syscall.SIGINT, syscall.SIGTERM)
+	// <-gracefulShutdown
 }
+
+const (
+	spanMinutes = 10
+)
 
 func fetchEvents(relayPool *nostr.SimplePool, relayList []string, entClient *eve.Client) {
 
-	year, month, day := 2023, time.July, 10
-	startDate := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
-	startOfToday := time.Now().UTC().Truncate(time.Hour * 24)
+	year, month, day := 2023, time.July, 11
+	startDate := time.Date(year, month, day, 14, 0, 0, 0, time.UTC)
+	// startOfToday := time.Now().UTC().Truncate(time.Hour * 24)
+	// startOfTomorrow := time.Now().
+	// 	AddDate(0, 0, 1).
+	// 	UTC().Truncate(time.Hour * 24)
 
-	for ts := startDate; ts.Before(startOfToday); ts = ts.Add(time.Hour * 24) {
+	now := time.Now()
+	for ts := startDate; ts.Before(now); ts = ts.Add(time.Minute * spanMinutes) {
 		fetchEventByDay(relayPool, relayList, entClient,
-			[]int{nostr.KindSetMetadata,
-				nostr.KindTextNote,
-				nostr.KindRecommendServer,
-				nostr.KindContactList,
-				nostr.KindEncryptedDirectMessage,
-				nostr.KindDeletion,
-				nostr.KindRepost,
-				nostr.KindReaction,
+			[]int{
+				// nostr.KindSetMetadata,
+				// nostr.KindTextNote,
+				// nostr.KindRecommendServer,
+				// nostr.KindContactList,
+				// // nostr.KindEncryptedDirectMessage,
+				// // nostr.KindDeletion,
+				// nostr.KindRepost,
+				// nostr.KindReaction,
+				1984,
 			},
 			ts)
-		time.Sleep(time.Second * 3)
+		time.Sleep(time.Second * 5)
 	}
 	log.Info().Msg("fetch finished")
 }
 
-func saveEvent(ctx context.Context, ev *nostr.Event, client *eve.Client) {
+func fetchEventByDay(relayPool *nostr.SimplePool, relayList []string, entClient *eve.Client,
+	kinds []int,
+	sinceTime time.Time,
+) {
+	ctx := context.Background()
+	until := sinceTime.Add(time.Minute * spanMinutes)
+	pubkeyMetaDataFilter := nostr.Filters{
+		nostr.Filter{
+			Kinds: kinds,
+			Since: lo.ToPtr(nostr.Timestamp(sinceTime.Unix())),
+			Until: lo.ToPtr(nostr.Timestamp(until.Unix())),
+			Limit: 1000,
+		},
+	}
+	log.Info().
+		Time("since", sinceTime).
+		Time("until", until).
+		Ints("kinds", kinds).
+		Strs("relays", relayList).
+		Msg("going to fetch and save events from relay list")
+
+	currentCount, err := showNotesCount(ctx, kinds, entClient)
+	if err != nil {
+		log.Err(err).Msg("query count failed")
+	}
+	eventChan := relayPool.SubManyEose(ctx, relayList, pubkeyMetaDataFilter)
+
+	saveOkCount := 0
+	for newEvent := range eventChan {
+		if err := saveEvent(ctx, newEvent, entClient); err != nil {
+			log.Err(err).Msg("save event to db failed")
+		} else {
+			saveOkCount += 1
+		}
+	}
+	newCount, err := showNotesCount(ctx, kinds, entClient)
+	if err != nil {
+		log.Err(err).Msg("query count failed")
+	}
+	log.Info().
+		Int("target event count", newCount).
+		Int("new added event count", newCount-currentCount).
+		Int("fetch & save ok count", saveOkCount).
+		Msg("fetch event by time span ok")
+}
+
+func saveEvent(ctx context.Context, ev *nostr.Event, client *eve.Client) error {
 	pubkey, err := hex.DecodeString(ev.PubKey)
 	if err != nil {
-		return
+		return err
 	}
 	id, err := hex.DecodeString(ev.ID)
 	if err != nil {
-		return
+		return err
 	}
 	sig, err := hex.DecodeString(ev.Sig)
 	if err != nil {
-		return
+		return err
 	}
 	err = client.Event.Create().
 		SetPubkey(pubkey).
@@ -230,34 +286,19 @@ func saveEvent(ctx context.Context, ev *nostr.Event, client *eve.Client) {
 		Ignore().
 		Exec(ctx)
 	if err != nil {
-		log.Err(err).Msg("save newEvent to db failed")
+		return err
 	}
+	return nil
 }
 
-func fetchEventByDay(relayPool *nostr.SimplePool, relayList []string, entClient *eve.Client,
-	kinds []int,
-	day time.Time,
-) {
-	ctx := context.Background()
-	until := day.Add(time.Hour * 24)
-	pubkeyMetaDataFilter := nostr.Filters{
-		nostr.Filter{
-			Kinds: kinds,
-			Since: lo.ToPtr(nostr.Timestamp(day.Unix())),
-			Until: lo.ToPtr(nostr.Timestamp(until.Unix())),
-		},
+func showNotesCount(ctx context.Context, kinds []int, client *eve.Client) (int, error) {
+	c, err := client.Event.Query().
+		Where(event.KindIn(lo.Map(kinds, func(i int, _ int) int64 { return int64(i) })...)).
+		Count(ctx)
+	if err != nil {
+		return 0, err
 	}
-	log.Info().
-		Time("since", day).
-		Time("until", until).
-		Ints("kinds", kinds).
-		Msg("fetch event")
-
-	eventChan := relayPool.SubManyEose(ctx, relayList, pubkeyMetaDataFilter)
-	for newEvent := range eventChan {
-		saveEvent(ctx, newEvent, entClient)
-	}
-	log.Info().Msg("fetch event by day ok")
+	return c, nil
 }
 
 func ConfigZeroLog() {
