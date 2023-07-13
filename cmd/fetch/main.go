@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/hex"
+
 	"freefrom.space/nobot/cmd/internal"
 
 	"entgo.io/ent/dialect/sql"
@@ -137,45 +138,65 @@ func main() {
 	// <-gracefulShutdown
 }
 
-const (
-	spanMinutes = 10
-)
-
 func fetchEvents(relayPool *nostr.SimplePool, relayList []string, entClient *eve.Client) {
 
-	year, month, day := 2023, time.July, 11
-	startDate := time.Date(year, month, day, 14, 0, 0, 0, time.UTC)
 	// startOfToday := time.Now().UTC().Truncate(time.Hour * 24)
 	// startOfTomorrow := time.Now().
 	// 	AddDate(0, 0, 1).
 	// 	UTC().Truncate(time.Hour * 24)
 
-	now := time.Now()
-	for ts := startDate; ts.Before(now); ts = ts.Add(time.Minute * spanMinutes) {
+	startDate := time.Date(
+		2023, time.June, 1,
+		0, 0, 0, 0, time.UTC)
+	endDate := time.Date(
+		2023, time.July, 1,
+		0, 0, 0, 0, time.UTC)
+	const spanMinutes = 2
+
+	for ts := startDate; ts.Before(endDate); ts = ts.Add(time.Minute * spanMinutes) {
+		until := ts.Add(time.Minute * spanMinutes)
 		fetchEventByDay(relayPool, relayList, entClient,
 			[]int{
-				// nostr.KindSetMetadata,
-				// nostr.KindTextNote,
-				// nostr.KindRecommendServer,
-				// nostr.KindContactList,
-				// // nostr.KindEncryptedDirectMessage,
-				// // nostr.KindDeletion,
-				// nostr.KindRepost,
-				// nostr.KindReaction,
+				nostr.KindSetMetadata,
+				nostr.KindTextNote,
+				nostr.KindRecommendServer,
+				nostr.KindContactList,
+				// nostr.KindEncryptedDirectMessage,
+				// nostr.KindDeletion,
+				nostr.KindRepost,
+				nostr.KindReaction,
 				1984,
 			},
-			ts)
-		time.Sleep(time.Second * 5)
+			ts, until)
+		time.Sleep(time.Second * 3)
 	}
-	log.Info().Msg("fetch finished")
+	log.Info().Msg("fetch histories finished")
+
+	ts := time.Now().Add(-time.Minute * 3)
+	for {
+		until := time.Now()
+		time.Sleep(time.Second * 60)
+		fetchEventByDay(relayPool, relayList, entClient,
+			[]int{
+				nostr.KindSetMetadata,
+				nostr.KindTextNote,
+				nostr.KindRecommendServer,
+				nostr.KindContactList,
+				// // nostr.KindEncryptedDirectMessage,
+				// // nostr.KindDeletion,
+				nostr.KindRepost,
+				nostr.KindReaction,
+				1984,
+			},
+			ts, until)
+		ts = until
+	}
 }
 
 func fetchEventByDay(relayPool *nostr.SimplePool, relayList []string, entClient *eve.Client,
-	kinds []int,
-	sinceTime time.Time,
+	kinds []int, sinceTime time.Time, until time.Time,
 ) {
 	ctx := context.Background()
-	until := sinceTime.Add(time.Minute * spanMinutes)
 	pubkeyMetaDataFilter := nostr.Filters{
 		nostr.Filter{
 			Kinds: kinds,
@@ -189,16 +210,14 @@ func fetchEventByDay(relayPool *nostr.SimplePool, relayList []string, entClient 
 		Time("until", until).
 		Ints("kinds", kinds).
 		Strs("relays", relayList).
-		Msg("going to fetch and save events from relay list")
+		Msg("fetch and save events from relay list")
 
 	currentCount, err := showNotesCount(ctx, kinds, entClient)
 	if err != nil {
 		log.Err(err).Msg("query count failed")
 	}
-	eventChan := relayPool.SubManyEose(ctx, relayList, pubkeyMetaDataFilter)
-
 	saveOkCount := 0
-	for newEvent := range eventChan {
+	for newEvent := range relayPool.SubManyEose(ctx, relayList, pubkeyMetaDataFilter) {
 		if err := saveEvent(ctx, newEvent, entClient); err != nil {
 			log.Err(err).Msg("save event to db failed")
 		} else {
