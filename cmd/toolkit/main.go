@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -10,15 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	html2md "github.com/JohannesKaufmann/html-to-markdown"
-	"github.com/rs/zerolog/log"
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
-
 	"freefrom.space/nobot/api"
 	"freefrom.space/nobot/base"
 	"freefrom.space/nobot/cmd/server"
@@ -26,6 +16,10 @@ import (
 	"freefrom.space/nobot/core/migrate"
 	"freefrom.space/nobot/core/rsssource"
 	"freefrom.space/nobot/mtt"
+	html2md "github.com/JohannesKaufmann/html-to-markdown"
+	"github.com/rs/zerolog/log"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 var rootCmd = &cobra.Command{
@@ -86,7 +80,9 @@ func init() {
 
 			entDrive, _ := base.OpenEntClientWithPGX(config.Config().DbURL)
 			entClient := core.NewClient(core.Driver(entDrive))
-			defer entClient.Close()
+			defer func(entClient *core.Client) {
+				_ = entClient.Close()
+			}(entClient)
 
 			ctx := context.Background()
 
@@ -188,11 +184,6 @@ func (f Flags) Duration(name string) time.Duration {
 
 type CommandFunc func(Flags) (int, error)
 
-// Commands returns a list of commands initialised by Register Command
-func Commands() map[string]Command {
-	return commands
-}
-
 var commands = map[string]Command{}
 
 type Command struct {
@@ -230,34 +221,6 @@ func cmdRun(fl Flags) (int, error) {
 }
 
 func cmdDev(fl Flags) (int, error) {
-	md := goldmark.New(
-		goldmark.WithRendererOptions(
-			renderer.WithNodeRenderers(util.Prioritized(mtt.NewPlainTextRenderer(), 0)),
-		),
-	)
-
-	markdown := []byte(mtt.MdTest)
-
-	fmt.Println(string(markdown))
-	fmt.Println()
-
-	var buf1 bytes.Buffer
-	if err := goldmark.Convert(markdown, &buf1); err != nil {
-		fmt.Println("Failed to convert Markdown:", err)
-		return 0, nil
-	}
-	fmt.Println(buf1.String())
-
-	doc := md.Parser().Parse(text.NewReader(markdown))
-	doc.Dump(markdown, 0)
-
-	var buf bytes.Buffer
-	if err := md.Convert(markdown, &buf); err != nil {
-		fmt.Println("Failed to convert Markdown:", err)
-		return 0, nil
-	}
-	fmt.Println(buf.String())
-
 	return 0, nil
 }
 
@@ -266,14 +229,12 @@ func cmdPandoc(fl Flags) (int, error) {
 	if file == "" {
 		return 1, nil
 	}
-	html2md := html2md.NewConverter("", true, nil)
+	hToMd := html2md.NewConverter("", true, nil)
 	fileContent, err := os.ReadFile(file)
 	if err != nil {
 		return 0, err
 	}
-	if mdCnt, err := html2md.ConvertBytes(fileContent); err == nil {
-		// fmt.Println(string(mdCnt))
-		// fmt.Println()
+	if mdCnt, err := hToMd.ConvertBytes(fileContent); err == nil {
 		fmt.Println(mtt.MarkdownToPlainText(string(mdCnt)))
 	}
 
@@ -295,7 +256,9 @@ func cmdRSS(fl Flags) (int, error) {
 
 	entDrive, db := base.OpenEntClientWithPGX(config.Config().DbURL)
 	entClient := core.NewClient(core.Driver(entDrive))
-	defer entClient.Close()
+	defer func(entClient *core.Client) {
+		_ = entClient.Close()
+	}(entClient)
 
 	// 创建/迁移db schema
 	if fl.Bool("create_schema") {
@@ -311,8 +274,8 @@ func cmdRSS(fl Flags) (int, error) {
 		}
 	}
 
-	h, close := api.NewAppHandler(entClient, db)
-	defer close()
+	h, cleanUp := api.NewAppHandler(entClient, db)
+	defer cleanUp()
 	ctx := context.Background()
 
 	arg := fl.Arg(0)
@@ -355,6 +318,10 @@ func cmdRSS(fl Flags) (int, error) {
 		}
 	case "follow":
 		if err := h.SaveFollowingList(ctx); err != nil {
+			log.Err(err).Msg("failed")
+		}
+	case "twitter":
+		if err := h.MirrorTwitter(ctx); err != nil {
 			log.Err(err).Msg("failed")
 		}
 	default:

@@ -55,13 +55,20 @@ func (RssSource) Fields() []ent.Field {
 func (RssSource) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("mirror_account", Account.Type).Unique(),
+		edge.To("tags", Tag.Type),
 	}
 }
 
 func (Tag) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("name"),
+		field.String("name").Unique(),
 		field.String("desc"),
+	}
+}
+func (Tag) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.From("sources", RssSource.Type).
+			Ref("tags"),
 	}
 }
 

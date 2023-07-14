@@ -7,7 +7,7 @@ import (
 	"freefrom.space/nobot/core/rssnote"
 )
 
-// create per note publish policy, entry point
+// CreatePublishPolicy create per note publish policy, entry point
 func (h *AppHandler) CreatePublishPolicy(ctx context.Context) error {
 	return WithTx(ctx, h.Client, func(tx *core.Tx) error {
 

@@ -55,7 +55,7 @@ func (h *AppHandler) MirrorRssKeys(ctx context.Context) error {
 		return err
 	}
 
-	h.EnsureAndLoadGlobalRelays(ctx, false)
+	_, _ = h.EnsureAndLoadGlobalRelays(ctx, false)
 
 	for _, rs := range rssSourceList {
 		if rs.Edges.MirrorAccount == nil {

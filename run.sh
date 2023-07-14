@@ -4,6 +4,7 @@ if [[ $# -eq 0 ]]; then
   arg=$(gum choose "fetch" "publish" "update-source" "mirror-rss-keys" "update-relays" "create-keys" \
     "list" \
     "follow" \
+    "twitter" \
     "dev" "quit")
 else
   arg=$1

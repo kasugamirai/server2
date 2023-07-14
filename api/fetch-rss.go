@@ -22,7 +22,7 @@ var (
 	feedParser *gofeed.Parser
 )
 
-// 获取日经中文网信息时,发现403错误,但浏览器可以打开,修改agent后可以正常获取
+// AppFeedParser 获取日经中文网信息时,发现403错误,但浏览器可以打开,修改agent后可以正常获取
 func AppFeedParser() *gofeed.Parser {
 	once.Do(func() {
 		feedParser = gofeed.NewParser()
@@ -31,7 +31,7 @@ func AppFeedParser() *gofeed.Parser {
 	return feedParser
 }
 
-// fetch rss to db entry point
+// FetchNotes fetch rss to db entry point
 func (h *AppHandler) FetchNotes(ctx context.Context) error {
 
 	log.Info().
@@ -92,7 +92,7 @@ func FetchAndSaveRssNote(ctx context.Context, client *core.Client,
 	return nil
 }
 
-// save feed item to rss_notes table
+// CheckAndSaveFeedItems save feed item to rss_notes table
 // TODO compare oldest in feed items and news in db, and compare to remove duplicated
 func CheckAndSaveFeedItems(ctx context.Context, client *core.Client,
 	fetchedTime time.Time, source *core.RssSource, htmlToMarkdown *md.Converter, feed *gofeed.Feed) {
@@ -293,16 +293,16 @@ func CheckAndSaveFeedItems(ctx context.Context, client *core.Client,
 		}
 
 		var (
-			descMd            = ""
-			content_md string = ""
-			err        error  = nil
+			descMd          = ""
+			contentMd       = ""
+			err       error = nil
 		)
 		if descMd, err = htmlToMarkdown.ConvertString(feedItem.Description); err != nil {
 			log.Err(err).
 				Str("title", feedItem.Title).
 				Msg("convert to md failed")
 		}
-		if content_md, err = htmlToMarkdown.ConvertString(feedItem.Content); err != nil {
+		if contentMd, err = htmlToMarkdown.ConvertString(feedItem.Content); err != nil {
 			log.Err(err).
 				Str("title", feedItem.Title).
 				Msg("convert content to md failed")
@@ -316,8 +316,8 @@ func CheckAndSaveFeedItems(ctx context.Context, client *core.Client,
 			SetDescription(descMd).
 			SetDescriptionPlain(mtt.MarkdownToPlainText(descMd)).
 			SetContentRaw(feedItem.Content).
-			SetContent(content_md).
-			SetContentPlain(mtt.MarkdownToPlainText(content_md)).
+			SetContent(contentMd).
+			SetContentPlain(mtt.MarkdownToPlainText(contentMd)).
 			SetLink(string(links)).
 			SetImageJSON(string(image)).
 			SetNillablePublishedTime(feedItem.PublishedParsed).

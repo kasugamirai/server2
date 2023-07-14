@@ -108,7 +108,7 @@ func (r *plainTextRenderer) renderLink(writer util.BufWriter, source []byte, n a
 	return ast.WalkContinue, nil
 }
 
-func NewPlainTextRenderer() *plainTextRenderer {
+func newPlainTextRenderer() *plainTextRenderer {
 	return &plainTextRenderer{}
 }
 
@@ -117,7 +117,7 @@ const isDebug = false
 var (
 	md = goldmark.New(
 		goldmark.WithRendererOptions(
-			renderer.WithNodeRenderers(util.Prioritized(NewPlainTextRenderer(), 0)),
+			renderer.WithNodeRenderers(util.Prioritized(newPlainTextRenderer(), 0)),
 		),
 	)
 )
