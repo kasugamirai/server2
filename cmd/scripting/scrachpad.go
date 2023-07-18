@@ -8,14 +8,15 @@ import (
 	"freefrom.space/nobot/core"
 	"freefrom.space/nobot/core/migrate"
 	"freefrom.space/nobot/core/rsssource"
+	"freefrom.space/nobot/twt"
 	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
 )
 
-func main() {
-	internal.ConfigZeroLog()
+func TwitterByRSS() {
 
 	config := base.GlobalConfig()
+
 	entDrive, _ := base.OpenEntClientWithPGX(config.Config().DbURL)
 	client := core.NewClient(core.Driver(entDrive))
 	defer func(entClient *core.Client) {
@@ -33,7 +34,6 @@ func main() {
 			Str("db", config.Config().DbURL).
 			Msg("Create/migrate db schema failed.")
 	}
-
 	ctx := context.Background()
 	//err = client.Tag.CreateBulk(
 	//	client.Tag.Create().SetName("twitter").SetDesc("mirror twitter account"),
@@ -63,6 +63,13 @@ func main() {
 	if err != nil {
 		log.Err(err).Send()
 	}
+}
+
+func main() {
+	internal.ConfigZeroLog()
+
+	//TwitterByRSS()
+	_ = twt.TwtUserName()
 }
 
 var (
@@ -106,6 +113,3 @@ var (
 		"seanwei001",
 	}
 )
-
-/*
- */

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"time"
 
@@ -95,16 +94,17 @@ func (h *AppHandler) PublishNoteToRelayList(ctx context.Context,
 		cnt += "\n" + note.ContentPlain
 	} else if note.DescriptionPlain != "" {
 		// cnt += "\n" + rssPublishTime + "\n" + note.DescriptionPlain
-		cnt += "\n" + note.DescriptionPlain
+		//cnt += "\n" + note.DescriptionPlain
+		cnt = note.DescriptionPlain
 	}
 
-	if note.Link != "" {
-		var linkList []string
-		err := json.Unmarshal(([]byte)(note.Link), &linkList)
-		if err == nil && len(linkList) > 0 {
-			cnt += "\n\n" + linkList[0]
-		}
-	}
+	//if note.Link != "" {
+	//	var linkList []string
+	//	err := json.Unmarshal(([]byte)(note.Link), &linkList)
+	//	if err == nil && len(linkList) > 0 {
+	//		cnt += "\n\n" + linkList[0]
+	//	}
+	//}
 
 	// 3. build TextNote event
 	nostrPublishTime := nostr.Now()
