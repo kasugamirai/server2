@@ -3,14 +3,17 @@ package main
 import (
 	"context"
 	"fmt"
+	"freefrom.space/nobot/api"
 	"freefrom.space/nobot/base"
 	"freefrom.space/nobot/cmd/internal"
 	"freefrom.space/nobot/core"
 	"freefrom.space/nobot/core/migrate"
 	"freefrom.space/nobot/core/rsssource"
-	"freefrom.space/nobot/twt"
+	"github.com/carlmjohnson/requests"
 	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
+	"net/http"
+	"time"
 )
 
 func TwitterByRSS() {
@@ -69,7 +72,63 @@ func main() {
 	internal.ConfigZeroLog()
 
 	//TwitterByRSS()
-	_ = twt.TwtUserName()
+	err := Demo("davidxifeng")
+	if err != nil {
+		log.Err(err).Msg("demo failed")
+	}
+}
+
+func Demo(twitterUserID string) error {
+	//_ = twt.TwtUserName()
+	fp := api.AppFeedParser()
+	//mdConverter := md.NewConverter("", true, nil)
+
+	apiBaseURL := "http://localhost:8056"
+
+	var cursorValue string
+	for i := 0; i < 256; i++ {
+		var resp string
+		err := requests.URL(apiBaseURL).
+			Pathf("/%s/rss", twitterUserID).
+			Param("cursor", cursorValue).
+			//Transport(requests.Record(nil, "rr")).
+			Handle(requests.ChainHandlers(
+				func(response *http.Response) error {
+					minID := response.Header.Get("min-id")
+					log.Info().Str("min id is resp header", minID).Msg("resp handler")
+					if minID != "" {
+						cursorValue = minID
+					} else {
+						cursorValue = ""
+					}
+					return nil
+				},
+				requests.ToString(&resp),
+			)).
+			Fetch(context.Background())
+		if err != nil {
+			return err
+		}
+		//fmt.Printf("resp is\n%s", resp)
+		feed, err := fp.ParseString(resp)
+		if err != nil {
+			return err
+		}
+
+		if len(feed.Items) == 0 || cursorValue == "" {
+			log.Info().
+				Int("item count", len(feed.Items)).
+				Str("cursor", cursorValue).
+				Msg("fetch done")
+			return nil
+		} else {
+			time.Sleep(time.Second * 3)
+			l := len(feed.Items)
+			fmt.Printf("i is %d, count %d, feeds is\n%v\n", i, len(feed.Items), feed.Items[l-1])
+		}
+	}
+
+	return nil
 }
 
 var (

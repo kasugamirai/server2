@@ -2,6 +2,7 @@ package twt
 
 import (
 	"context"
+	"fmt"
 	"github.com/carlmjohnson/requests"
 	"github.com/rs/zerolog/log"
 	"net/http"
@@ -103,8 +104,7 @@ func TwtUserName() error {
 		log.Err(err).Msg("fetch err")
 	}
 
-	log.Info().
-		Str("resp", resp).
-		Msg("ok")
+	//log.Info().Str("resp", resp).Msg("ok")
+	fmt.Println(resp)
 	return nil
 }
