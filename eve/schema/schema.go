@@ -1,9 +1,10 @@
 package schema
 
 import (
+	"time"
+
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/index"
-	"time"
 
 	"entgo.io/ent"
 	"entgo.io/ent/schema/field"
@@ -40,6 +41,10 @@ func (Event) Indexes() []ent.Index {
 func (Event) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("relays", Relay.Type),
+		edge.To("post", Post.Type).
+			Unique(),
+		edge.To("reaction", Reaction.Type).
+			Unique(),
 	}
 }
 
@@ -82,10 +87,9 @@ func (User) Fields() []ent.Field {
 func (User) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("posts", Post.Type),
-		edge.To("followers", User.Type),
-		edge.To("following", User.Type),
+		edge.To("following", User.Type).
+			From("followers"),
 		edge.To("reacts", Reaction.Type),
-		edge.To("replies", Reply.Type),
 	}
 }
 
@@ -110,8 +114,17 @@ func (Post) Fields() []ent.Field {
 // 定义推文实体的边关系
 func (Post) Edges() []ent.Edge {
 	return []ent.Edge{
+		edge.From("Original", Event.Type).
+			Ref("post").
+			Unique().
+			Required(),
 		edge.From("user", User.Type).
 			Ref("posts").
+			Unique().
+			Required(),
+		edge.To("children", Post.Type),
+		edge.From("parent", Post.Type).
+			Ref("children").
 			Unique(),
 		edge.To("images", Image.Type),
 	}
@@ -123,15 +136,18 @@ type Image struct{ ent.Schema }
 // 定义图片实体的字段
 func (Image) Fields() []ent.Field {
 	return []ent.Field{
-		field.Int("image_id").Unique(),
+		field.Int("image_id").
+			Unique(),
 		field.String("url"),
 	}
 }
 
 func (Image) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.To("nsfw_result", NSFWResult.Type).Unique(),
-		edge.From("posts", Post.Type).Ref("images"),
+		edge.To("nsfw", NSFWResult.Type).
+			Unique(),
+		edge.From("posts", Post.Type).
+			Ref("images"),
 	}
 }
 
@@ -141,8 +157,7 @@ type NSFWResult struct{ ent.Schema }
 // Fields of the NSFWResult.
 func (NSFWResult) Fields() []ent.Field {
 	return []ent.Field{
-		field.Int("result_id").Unique(),
-		field.Int("image_id"),
+		field.Int("id").Unique(),
 		field.Float("drawings"),
 		field.Float("hentai"),
 		field.Float("neutral"),
@@ -155,7 +170,9 @@ func (NSFWResult) Fields() []ent.Field {
 func (NSFWResult) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("image", Image.Type).
-			Ref("nsfw_result"),
+			Ref("nsfw").
+			Unique().
+			Required(),
 	}
 }
 
@@ -168,36 +185,22 @@ type Reaction struct {
 func (Reaction) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id"),
-		field.Bytes("event_id"),
 		field.String("emoji"),
+		field.JSON("tags", [][]string{}).
+			Optional(),
 	}
 }
 
 func (Reaction) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.To("owner", User.Type).Unique(),
-		edge.To("post", Post.Type),
-	}
-}
-
-// 评论实体
-type Reply struct {
-	ent.Schema
-}
-
-// 定义评论实体的字段
-func (Reply) Fields() []ent.Field {
-	return []ent.Field{
-		field.Int64("id"),
-		field.Bytes("event_id"),
-		field.Text("content"),
-		field.Time("created_at"),
-	}
-}
-func (Reply) Edges() []ent.Edge {
-	return []ent.Edge{
-		edge.To("author", User.Type).Unique(),
-		edge.To("user", User.Type),
-		edge.To("post", Post.Type),
+		edge.From("original", Event.Type).
+			Ref("reaction").
+			Required(),
+		edge.From("owner", User.Type).
+			Ref("reacts").
+			Unique().
+			Required(),
+		edge.To("post", Post.Type).
+			Unique(),
 	}
 }
