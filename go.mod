@@ -7,6 +7,7 @@ require (
 	entgo.io/ent v0.12.3
 	github.com/99designs/gqlgen v0.17.34
 	github.com/JohannesKaufmann/html-to-markdown v1.4.0
+	github.com/alecthomas/kong v0.8.0
 	github.com/benbjohnson/hashfs v0.2.1
 	github.com/carlmjohnson/requests v0.23.4
 	github.com/go-chi/chi/v5 v5.0.8
