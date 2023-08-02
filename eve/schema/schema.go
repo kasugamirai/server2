@@ -43,6 +43,8 @@ func (Event) Edges() []ent.Edge {
 		edge.To("relays", Relay.Type),
 		edge.To("post", Post.Type).
 			Unique(),
+		edge.To("user", User.Type).
+			Unique(),
 		edge.To("reaction", Reaction.Type).
 			Unique(),
 	}
@@ -77,7 +79,7 @@ type User struct{ ent.Schema }
 // 定义用户实体的字段
 func (User) Fields() []ent.Field {
 	return []ent.Field{
-		field.Int("user_id").Unique(),
+		field.Bytes("pubkey").Unique(),
 		field.String("npub"),
 		field.String("profile"),
 	}
@@ -90,6 +92,9 @@ func (User) Edges() []ent.Edge {
 		edge.To("following", User.Type).
 			From("followers"),
 		edge.To("reacts", Reaction.Type),
+		edge.From("Original", Event.Type).
+			Ref("user").
+			Unique(),
 	}
 }
 
@@ -108,6 +113,8 @@ func (Post) Fields() []ent.Field {
 		field.String("language"),
 		field.Float("rank_score"),
 		field.Time("last_updated"),
+		field.Int("parent_id").
+			Optional(),
 	}
 }
 
@@ -122,11 +129,12 @@ func (Post) Edges() []ent.Edge {
 			Ref("posts").
 			Unique().
 			Required(),
-		edge.To("children", Post.Type),
-		edge.From("parent", Post.Type).
-			Ref("children").
-			Unique(),
+		edge.To("children", Post.Type).
+			From("parent").
+			Unique().
+			Field("parent_id"),
 		edge.To("images", Image.Type),
+		edge.To("tags", Hashtag.Type),
 	}
 }
 
@@ -136,8 +144,6 @@ type Image struct{ ent.Schema }
 // 定义图片实体的字段
 func (Image) Fields() []ent.Field {
 	return []ent.Field{
-		field.Int("image_id").
-			Unique(),
 		field.String("url"),
 	}
 }
@@ -157,7 +163,6 @@ type NSFWResult struct{ ent.Schema }
 // Fields of the NSFWResult.
 func (NSFWResult) Fields() []ent.Field {
 	return []ent.Field{
-		field.Int("id").Unique(),
 		field.Float("drawings"),
 		field.Float("hentai"),
 		field.Float("neutral"),
@@ -202,5 +207,23 @@ func (Reaction) Edges() []ent.Edge {
 			Required(),
 		edge.To("post", Post.Type).
 			Unique(),
+	}
+}
+
+type Hashtag struct{ ent.Schema }
+
+// 定义图片实体的字段
+func (Hashtag) Fields() []ent.Field {
+	return []ent.Field{
+		field.Int("id").
+			Unique(),
+		field.String("tag"),
+	}
+}
+
+func (Hashtag) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.From("posts", Post.Type).
+			Ref("tags"),
 	}
 }
