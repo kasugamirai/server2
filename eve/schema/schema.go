@@ -47,6 +47,8 @@ func (Event) Edges() []ent.Edge {
 			Unique(),
 		edge.To("reaction", Reaction.Type).
 			Unique(),
+		edge.To("relationship", Relationship.Type).
+			Unique(),
 	}
 }
 
@@ -90,10 +92,43 @@ func (User) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("posts", Post.Type),
 		edge.To("following", User.Type).
-			From("followers"),
-		edge.To("reacts", Reaction.Type),
-		edge.From("Original", Event.Type).
+			From("user").
+			Through("relationship", Relationship.Type),
+		edge.To("reacted_posts", Post.Type).
+			Through("reactions", Reaction.Type),
+		edge.From("events", Event.Type).
 			Ref("user").
+			Unique(),
+	}
+}
+
+type Relationship struct {
+	ent.Schema
+}
+
+// 定义用户实体的字段
+func (Relationship) Fields() []ent.Field {
+	return []ent.Field{
+		field.Time("created_at"),
+		field.Int("user_id"),
+		field.Int("following_id"),
+	}
+}
+
+// Edges of the User.
+func (Relationship) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.To("user", User.Type).
+			Required().
+			Unique().
+			Field("user_id"),
+		edge.To("following", User.Type).
+			Required().
+			Unique().
+			Field("following_id"),
+		edge.From("events", Event.Type).
+			Required().
+			Ref("relationship").
 			Unique(),
 	}
 }
@@ -107,7 +142,7 @@ func (Post) Fields() []ent.Field {
 		field.Int("id").Unique(),
 		field.Text("content"),
 		field.Time("timestamp"),
-		field.Int("reactions"),
+		field.Int("reacts"),
 		field.Int("reposts"),
 		field.Float("entropy"),
 		field.String("language"),
@@ -121,7 +156,7 @@ func (Post) Fields() []ent.Field {
 // 定义推文实体的边关系
 func (Post) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("Original", Event.Type).
+		edge.From("events", Event.Type).
 			Ref("post").
 			Unique().
 			Required(),
@@ -129,6 +164,9 @@ func (Post) Edges() []ent.Edge {
 			Ref("posts").
 			Unique().
 			Required(),
+		edge.From("reacted_users", User.Type).
+			Ref("reacted_posts").
+			Through("reactions", Reaction.Type),
 		edge.To("children", Post.Type).
 			From("parent").
 			Unique().
@@ -145,24 +183,6 @@ type Image struct{ ent.Schema }
 func (Image) Fields() []ent.Field {
 	return []ent.Field{
 		field.String("url"),
-	}
-}
-
-func (Image) Edges() []ent.Edge {
-	return []ent.Edge{
-		edge.To("nsfw", NSFWResult.Type).
-			Unique(),
-		edge.From("posts", Post.Type).
-			Ref("images"),
-	}
-}
-
-// NSFW检测结果实体
-type NSFWResult struct{ ent.Schema }
-
-// Fields of the NSFWResult.
-func (NSFWResult) Fields() []ent.Field {
-	return []ent.Field{
 		field.Float("drawings"),
 		field.Float("hentai"),
 		field.Float("neutral"),
@@ -171,13 +191,10 @@ func (NSFWResult) Fields() []ent.Field {
 	}
 }
 
-// 定义NSFW检测结果实体的边关系
-func (NSFWResult) Edges() []ent.Edge {
+func (Image) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("image", Image.Type).
-			Ref("nsfw").
-			Unique().
-			Required(),
+		edge.From("posts", Post.Type).
+			Ref("images"),
 	}
 }
 
@@ -186,33 +203,43 @@ type Reaction struct {
 	ent.Schema
 }
 
+//	func (Reaction) Annotations() []schema.Annotation {
+//	    return []schema.Annotation{
+//	        field.ID("user_id", "tweet_id"),
+//	    }
+//	}
+//
 // 定义点赞实体的字段
 func (Reaction) Fields() []ent.Field {
 	return []ent.Field{
-		field.Int64("id"),
 		field.String("emoji"),
 		field.JSON("tags", [][]string{}).
 			Optional(),
+		field.Int("user_id"),
+		field.Int("post_id"),
 	}
 }
 
 func (Reaction) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("original", Event.Type).
+		edge.From("events", Event.Type).
 			Ref("reaction").
-			Required(),
-		edge.From("owner", User.Type).
-			Ref("reacts").
 			Unique().
 			Required(),
+		edge.To("user", User.Type).
+			Unique().
+			Required().
+			Field("user_id"),
 		edge.To("post", Post.Type).
-			Unique(),
+			Unique().
+			Required().
+			Field("post_id"),
 	}
 }
 
 type Hashtag struct{ ent.Schema }
 
-// 定义图片实体的字段
+// 定义Hashtag实体的字段
 func (Hashtag) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int("id").
