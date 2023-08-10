@@ -54,6 +54,7 @@ var (
 	nostrBandTopRelay = []string{
 		"wss://freerelay.xyz",
 		"wss://relay.damus.io",
+		"wss://relayable.org",
 		"wss://nos.lol",
 		"wss://nostr-pub.semisol.dev",
 		"wss://nostr-pub.wellorder.net",
@@ -126,36 +127,29 @@ func main() {
 		return relay.URL
 	})
 	if true {
-		relayList = nostrBandTopRelay[1:2]
+		relayList = nostrBandTopRelay[0:3]
 	}
 
-	relayPool := nostr.NewSimplePool(ctx)
 	// go fetchEvents(relayPool, relayList, entClient)
-	fetchEvents(relayPool, relayList, entClient)
+	fetchHistoryEvents(relayList, entClient)
+	// FetchCurrentEvents(relayList, entClient)
 
 	// var gracefulShutdown = make(chan os.Signal, 1)
 	// signal.Notify(gracefulShutdown, syscall.SIGQUIT, syscall.SIGINT, syscall.SIGTERM)
 	// <-gracefulShutdown
 }
 
-func fetchEvents(relayPool *nostr.SimplePool, relayList []string, entClient *eve.Client) {
-
-	// startOfToday := time.Now().UTC().Truncate(time.Hour * 24)
-	// startOfTomorrow := time.Now().
-	// 	AddDate(0, 0, 1).
-	// 	UTC().Truncate(time.Hour * 24)
-
+func fetchHistoryEvents(relayList []string, entClient *eve.Client) {
 	startDate := time.Date(
-		2023, time.June, 1,
+		2023, time.August, 7,
 		0, 0, 0, 0, time.UTC)
 	endDate := time.Date(
-		2023, time.July, 1,
-		0, 0, 0, 0, time.UTC)
-	const spanMinutes = 2
-
+		2023, time.August, 10,
+		2, 0, 0, 0, time.UTC)
+	const spanMinutes = 5
 	for ts := startDate; ts.Before(endDate); ts = ts.Add(time.Minute * spanMinutes) {
 		until := ts.Add(time.Minute * spanMinutes)
-		fetchEventByDay(relayPool, relayList, entClient,
+		fetchEventByTimeSpan(relayList, entClient,
 			[]int{
 				nostr.KindSetMetadata,
 				nostr.KindTextNote,
@@ -165,18 +159,21 @@ func fetchEvents(relayPool *nostr.SimplePool, relayList []string, entClient *eve
 				// nostr.KindDeletion,
 				nostr.KindRepost,
 				nostr.KindReaction,
-				1984,
+				// 1984,
 			},
 			ts, until)
-		time.Sleep(time.Second * 3)
+		time.Sleep(time.Second * 10)
 	}
-	log.Info().Msg("fetch histories finished")
 
-	ts := time.Now().Add(-time.Minute * 3)
+	log.Info().Msg("fetch histories finished")
+}
+
+func FetchCurrentEvents(relayList []string, entClient *eve.Client) {
+	ts := time.Now().Add(-time.Minute * 1)
 	for {
 		until := time.Now()
 		time.Sleep(time.Second * 60)
-		fetchEventByDay(relayPool, relayList, entClient,
+		fetchEventByTimeSpan(relayList, entClient,
 			[]int{
 				nostr.KindSetMetadata,
 				nostr.KindTextNote,
@@ -193,16 +190,21 @@ func fetchEvents(relayPool *nostr.SimplePool, relayList []string, entClient *eve
 	}
 }
 
-func fetchEventByDay(relayPool *nostr.SimplePool, relayList []string, entClient *eve.Client,
+func fetchEventByTimeSpan(relayList []string, entClient *eve.Client,
 	kinds []int, sinceTime time.Time, until time.Time,
 ) {
-	ctx := context.Background()
+	// ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second*50)
+	defer cancel()
+
+	relayPool := nostr.NewSimplePool(ctx)
+
 	pubkeyMetaDataFilter := nostr.Filters{
 		nostr.Filter{
 			Kinds: kinds,
 			Since: lo.ToPtr(nostr.Timestamp(sinceTime.Unix())),
 			Until: lo.ToPtr(nostr.Timestamp(until.Unix())),
-			Limit: 1000,
+			Limit: 500,
 		},
 	}
 	log.Info().
@@ -212,11 +214,15 @@ func fetchEventByDay(relayPool *nostr.SimplePool, relayList []string, entClient 
 		Strs("relays", relayList).
 		Msg("fetch and save events from relay list")
 
-	currentCount, err := showNotesCount(ctx, kinds, entClient)
-	if err != nil {
-		log.Err(err).Msg("query count failed")
-	}
+	// currentCount, err := ShowNotesCount(ctx, kinds, entClient)
+	// if err != nil {
+	// 	log.Err(err).Msg("1 query count failed")
+	// }
+	// log.Info().
+	// 	Int("target event count", currentCount).
+	// 	Msg("query event count ok, begin sub many eose")
 	saveOkCount := 0
+
 	for newEvent := range relayPool.SubManyEose(ctx, relayList, pubkeyMetaDataFilter) {
 		if err := saveEvent(ctx, newEvent, entClient); err != nil {
 			log.Err(err).Msg("save event to db failed")
@@ -224,13 +230,14 @@ func fetchEventByDay(relayPool *nostr.SimplePool, relayList []string, entClient 
 			saveOkCount += 1
 		}
 	}
-	newCount, err := showNotesCount(ctx, kinds, entClient)
-	if err != nil {
-		log.Err(err).Msg("query count failed")
-	}
+	// log.Debug().Msg("for range sub many finished, query count again")
+	// newCount, err := ShowNotesCount(ctx, kinds, entClient)
+	// if err != nil {
+	// 	log.Err(err).Msg("2 query count failed")
+	// }
 	log.Info().
-		Int("target event count", newCount).
-		Int("new added event count", newCount-currentCount).
+		// Int("target event count", newCount).
+		// Int("new added event count", newCount-currentCount).
 		Int("fetch & save ok count", saveOkCount).
 		Msg("fetch event by time span ok")
 }
@@ -265,9 +272,10 @@ func saveEvent(ctx context.Context, ev *nostr.Event, client *eve.Client) error {
 	return nil
 }
 
-func showNotesCount(ctx context.Context, kinds []int, client *eve.Client) (int, error) {
+func ShowNotesCount(ctx context.Context, kinds []int, client *eve.Client) (int, error) {
 	c, err := client.Event.Query().
-		Where(event.KindIn(lo.Map(kinds, func(i int, _ int) int64 { return int64(i) })...)).
+		// 带条件的查询,当前(200万行数据的情况下,平均用时40多秒钟,去掉查询条件只有就非常快了)
+		// Where(event.KindIn(lo.Map(kinds, func(i int, _ int) int64 { return int64(i) })...)).
 		Count(ctx)
 	if err != nil {
 		return 0, err
