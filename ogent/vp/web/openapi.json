@@ -1,0 +1,139 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "FromFrom API",
+    "description": "# 认证用户API\n\n由freefrom官方标记一组认证用户, 以特别图标显示.",
+    "termsOfService": "https://freefrom.space",
+    "contact": {
+      "name": "dev",
+      "url": "https://freefrom.space",
+      "email": "david@freefrom.space"
+    },
+    "license": {
+      "name": "Proprietary License",
+      "url": "https://freefrom.space"
+    },
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8056/api",
+      "description": "dev server"
+    },
+    {
+      "url": "http://api.freefrom.space",
+      "description": "production server"
+    }
+  ],
+  "paths": {
+    "/verified_users": {
+      "get": {
+        "tags": [
+          "vu"
+        ],
+        "operationId": "getVerifiedUserList",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user_list": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pub": {
+                            "description": "pubkey",
+                            "type": "integer",
+                            "format": "int64"
+                          },
+                          "kind": {
+                            "description": "verified user type",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "pub",
+                          "kind"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "user_list"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "vu"
+        ],
+        "operationId": "addVerifiedUser",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "vu"
+        ],
+        "operationId": "removeVerifiedUser",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SecurityScheme": {
+        "type": "http",
+        "description": "simple jwt",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "basic": {
+        "type": "http",
+        "description": "http basic",
+        "scheme": "basic"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "vu",
+      "description": "verified user crud"
+    }
+  ]
+}

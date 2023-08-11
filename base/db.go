@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
+	es "entgo.io/ent/dialect/sql"
 
 	// db driver provider. 通过 db/sql标准接口使用 pgx库时必须导入此依赖
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -13,7 +13,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-func OpenEntClientWithPGX(databaseURL string) (*entsql.Driver, *sql.DB) {
+func OpenEntClientWithPGX(databaseURL string) (*es.Driver, *sql.DB) {
 
 	db, err := sql.Open("pgx", databaseURL)
 	if err != nil {
@@ -41,6 +41,6 @@ func OpenEntClientWithPGX(databaseURL string) (*entsql.Driver, *sql.DB) {
 		log.Fatal().Err(err).Msg("Check schema failed.")
 	}
 
-	entDriver := entsql.OpenDB(dialect.Postgres, db)
+	entDriver := es.OpenDB(dialect.Postgres, db)
 	return entDriver, db
 }

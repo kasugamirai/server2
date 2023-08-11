@@ -56,3 +56,6 @@ nutsdb
 /scripts/*.json
 /rr
 /data/*.json
+
+*.db
+
