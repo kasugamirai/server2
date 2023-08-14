@@ -1,0 +1,312 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "FromFrom API",
+    "description": "# 认证用户API\n\n由freefrom官方标记一组认证用户, 以特别图标显示.",
+    "termsOfService": "https://freefrom.space",
+    "contact": {
+      "name": "dev",
+      "url": "https://freefrom.space",
+      "email": "david@freefrom.space"
+    },
+    "license": {
+      "name": "Proprietary License",
+      "url": "https://freefrom.space"
+    },
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8002/api",
+      "description": "dev server"
+    },
+    {
+      "url": "http://api.freefrom.space",
+      "description": "production server"
+    }
+  ],
+  "paths": {
+    "/verified_info": {
+      "get": {
+        "tags": [
+          "verified info"
+        ],
+        "operationId": "getVerifiedInfoList",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "description": "vip type",
+                        "type": "string"
+                      },
+                      "icon_url": {
+                        "description": "icon URL",
+                        "type": "string"
+                      },
+                      "desc": {
+                        "description": "vip description",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "icon_url",
+                      "desc"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "verified info"
+        ],
+        "operationId": "addVerifiedInfo",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "verified info"
+        ],
+        "operationId": "removeVerifiedInfo",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      }
+    },
+    "/verified_users": {
+      "get": {
+        "tags": [
+          "verified user"
+        ],
+        "operationId": "getVerifiedUserList",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pub": {
+                        "description": "pubkey",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "description": "verified user type",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "pub",
+                      "kind"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "verified user"
+        ],
+        "operationId": "addVerifiedUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "pub": {
+                      "description": "pubkey",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "pubkey",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "pub",
+                    "kind"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "description": "operation ok",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "verified user"
+        ],
+        "operationId": "removeVerifiedUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "pub": {
+                      "description": "pub key",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "pub"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "description": "operation ok",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SecurityScheme": {
+        "type": "http",
+        "description": "simple jwt",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "basic": {
+        "type": "http",
+        "description": "http basic",
+        "scheme": "basic"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "verified user",
+      "description": "verified user crud"
+    },
+    {
+      "name": "verified info",
+      "description": "verified user type"
+    }
+  ]
+}

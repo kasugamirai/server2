@@ -5,19 +5,18 @@
   <meta charset="UTF-8">
   <title>Swagger UI</title>
 
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/4.14.3/swagger-ui.css"
-    integrity="sha512-n2x79hahu4UUkv+ltJkOSoSLVsc4x6qgFuMHFdATzk9NNjnl9DqQCrTrAaIkqsExMFphJPnnKlcjaPjFYxmNeA=="
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.3.1/swagger-ui.css"
+    integrity="sha512-Ts9m3wxbwtw6JuNCKsMN8AbHHicAd9p065NG/0tswcyTIyFXSwt6Rvtl3tqKcpremZ3SqTXq37iWzEikVAjcVg=="
     crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+
   <style>
     html {
       box-sizing: border-box;
-      overflow: -moz-scrollbars-vertical;
       overflow-y: scroll;
     }
 
-    *,
-    *:before,
-    *:after {
+    *, *:before, *:after {
       box-sizing: inherit;
     }
 
@@ -32,30 +31,30 @@
 <body>
   <div id="swagger-ui"></div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/4.14.3/swagger-ui-bundle.js"
-    integrity="sha512-aEiOdJ8F7gzgO4EmhNK3u8ShxmmVhZCAZQpyHgL6HP54OiTgHl+wyy3Qyssh7qsbOPcEpmCdZ4Utx/VkeAJWtQ=="
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.3.1/swagger-ui-bundle.js"
+    integrity="sha512-aZqzgBv9Y3CaYdXpQ4tge+WGqZkySKBL5aE87dNDRE8V1X+H9bkxNEkOuxN8jA7tAHyg+fO/wKyxpxMndxK0gg=="
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/4.14.3/swagger-ui-standalone-preset.js"
-    integrity="sha512-GO9pqUSumr2uSp98BbJTPJRZWj0dp9tVbw14Tl4xgijH6sY6D7Hg4pOofV7GOAYQBQm73uONRAH4PHcFURGqBQ=="
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.3.1/swagger-ui-standalone-preset.js"
+    integrity="sha512-hrWFD5S8jduCsQCcYaR+w0vkgHC3Iromo5LtYCNTLfIQ7gfk17BiFuV5Yi7NS42+iiApwXqp3ud8zVCdiIbeug=="
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script>
     window.onload = function () {
       window.ui = SwaggerUIBundle({
         url: "/web/openapi.json",
         urls: [
-          { name: "DMS", url: "/web/openapi.json" },
-          { name: "Java DMS", url: "http://localhost:5286/q/openapi" },
+          { name: "API", url: "/web/openapi.json" },
         ],
         dom_id: '#swagger-ui',
         deepLinking: true,
+        tryItOutEnabled: true,
+        filter: true,
+        showCommonExtensions: true,
         persistAuthorization: true,
         presets: [
           SwaggerUIBundle.presets.apis,
           SwaggerUIStandalonePreset
         ],
-        plugins: [
-          SwaggerUIBundle.plugins.DownloadUrl
-        ],
+        plugins: [],
         layout: "StandaloneLayout"
       });
     };

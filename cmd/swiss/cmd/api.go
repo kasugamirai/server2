@@ -3,12 +3,12 @@ package cmd
 import (
 	"context"
 	"fmt"
-	ogent "freefrom.space/nobot/ogent/vp"
+	og "freefrom.space/nobot/ogent"
+	"freefrom.space/nobot/ogent/vp"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/go-chi/httplog"
-	"github.com/go-faster/jx"
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v2"
 	"net/http"
@@ -31,20 +31,34 @@ func CommonIndex() http.HandlerFunc {
 type ApiHandler struct {
 }
 
-func (p *ApiHandler) AddVerifiedUser(ctx context.Context) (jx.Raw, error) {
-	return jx.Raw("{}"), nil
+func (p *ApiHandler) AddVerifiedInfo(ctx context.Context) (*ogent.AddVerifiedInfoOK, error) {
+	//TODO implement me
+	panic("implement me")
 }
 
-func (p *ApiHandler) GetVerifiedUserList(ctx context.Context) (*ogent.GetVerifiedUserListOK, error) {
-	return &ogent.GetVerifiedUserListOK{
-		UserList: []ogent.GetVerifiedUserListOKUserListItem{
-			{Pub: 1, Kind: ""},
-		},
-	}, nil
+func (p *ApiHandler) GetVerifiedInfoList(ctx context.Context) ([]ogent.GetVerifiedInfoListOKItem, error) {
+	//TODO implement me
+	panic("implement me")
 }
 
-func (p *ApiHandler) RemoveVerifiedUser(ctx context.Context) (jx.Raw, error) {
-	return jx.Raw("{}"), nil
+func (p *ApiHandler) RemoveVerifiedInfo(ctx context.Context) (*ogent.RemoveVerifiedInfoOK, error) {
+	//TODO implement me
+	panic("implement me")
+}
+
+func (p *ApiHandler) AddVerifiedUser(ctx context.Context, req []ogent.AddVerifiedUserReqItem) (*ogent.AddVerifiedUserOK, error) {
+	//TODO implement me
+	panic("implement me")
+}
+
+func (p *ApiHandler) GetVerifiedUserList(ctx context.Context) ([]ogent.GetVerifiedUserListOKItem, error) {
+	//TODO implement me
+	panic("implement me")
+}
+
+func (p *ApiHandler) RemoveVerifiedUser(ctx context.Context, req []ogent.RemoveVerifiedUserReqItem) (*ogent.RemoveVerifiedUserOK, error) {
+	//TODO implement me
+	panic("implement me")
 }
 
 type AppSecurityHandler struct {
@@ -90,6 +104,7 @@ var Api = &cli.Command{
 			openAPIRouter.Use(middleware.PathRewrite("/api/", "/"))
 			openAPIRouter.Handle("/api/*", ogentServer)
 		})
+		og.AddSwaggerUI(rootRouter)
 
 		la := "0.0.0.0:8002"
 		server := &http.Server{Addr: la, Handler: rootRouter}

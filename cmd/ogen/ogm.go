@@ -32,17 +32,22 @@ func main() {
 
 	var spec *ogen.Spec
 	var targetBaseDir string
+	var targetDefDir string
 
 	log.Info().Str("service", svc).Msg("begin generate code")
 	switch svc {
 	case "vp":
 		spec = vp.CreateSpec()
 		targetBaseDir = "./ogent/vp/"
+		targetDefDir = "./ogent/web/"
 	default:
 		log.Warn().Str("service", svc).Msg("unknown service")
 	}
 
-	var oc = bs.OgenConfig{TargetBaseDir: targetBaseDir}
+	var oc = bs.OgenConfig{
+		TargetSrcDir: targetBaseDir,
+		TargetDefDir: targetDefDir,
+	}
 	bs.WriteSpec(oc.OpenAPIFilePath(), spec)
 
 	if *genOSC {

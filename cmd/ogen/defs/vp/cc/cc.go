@@ -3,23 +3,35 @@ package cc
 import "github.com/ogen-go/ogen"
 
 const (
-	// tags
-	TagVerifiedUser = "vu"
+	TagVerifiedUser = "verified user"
+	TagVerifiedInfo = "verified info"
 
 	OpGetVerifiedUserList    = "getVerifiedUserList"
 	OpAddVerifiedUserList    = "addVerifiedUser"
 	OpRemoveVerifiedUserList = "removeVerifiedUser"
 
+	OpGetVerifiedInfoList    = "getVerifiedInfoList"
+	OpAddVerifiedInfoList    = "addVerifiedInfo"
+	OpRemoveVerifiedInfoList = "removeVerifiedInfo"
+
 	PathVerifiedUsers = "/verified_users"
+	PathVerifiedInfo  = "/verified_info"
 )
 
 const (
-	SummaryGetVerifiedUserList = ""
-	DescGetVerifiedUserList
+	SummaryGetVerifiedUserList    = ""
+	DescGetVerifiedUserList       = ""
 	SummaryAddVerifiedUserList    = ""
 	DescAddVerifiedUserList       = ""
 	SummaryRemoveVerifiedUserList = ""
 	DescRemoveVerifiedUserList    = ""
+
+	SummaryGetVerifiedInfoList    = ""
+	DescGetVerifiedInfoList       = ""
+	SummaryAddVerifiedInfoList    = ""
+	DescAddVerifiedInfoList       = ""
+	SummaryRemoveVerifiedInfoList = ""
+	DescRemoveVerifiedInfoList    = ""
 )
 
 var (
@@ -31,6 +43,10 @@ var (
 		{
 			Name:        TagVerifiedUser,
 			Description: "verified user crud",
+		},
+		{
+			Name:        TagVerifiedInfo,
+			Description: "verified user type",
 		},
 	}
 )

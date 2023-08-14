@@ -36,7 +36,7 @@ func BasicDefs() *ogen.Spec {
 		AddServers(
 			ogen.NewServer().
 				SetDescription("dev server").
-				SetURL("http://localhost:8056/api"),
+				SetURL("http://localhost:8002/api"),
 			ogen.NewServer().
 				SetDescription("production server").
 				SetURL("http://api.freefrom.space"),
@@ -50,6 +50,7 @@ func CreateSpec() *ogen.Spec {
 	// 设置文档信息， 添加安全方案
 	s := BasicDefs()
 
+	ViDefs(s)
 	VpDefs(s)
 	// 所有模块共用的请求参数 等
 

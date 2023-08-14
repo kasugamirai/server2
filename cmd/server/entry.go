@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"embed"
 	"fmt"
 	"net/http"
 	"os"
@@ -20,7 +19,6 @@ import (
 	"freefrom.space/nobot/graph"
 
 	"freefrom.space/nobot/core/migrate"
-	"github.com/benbjohnson/hashfs"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -30,7 +28,7 @@ import (
 	"github.com/rs/zerolog/pkgerrors"
 )
 
-func Main(swaggerFS *embed.FS) {
+func Main() {
 	ConfigZeroLog()
 
 	log.Info().
@@ -66,15 +64,6 @@ func Main(swaggerFS *embed.FS) {
 	rootRouter.Use(cors.AllowAll().Handler)
 	rootRouter.Get("/", SimpleIndex(config.Config()))
 	rootRouter.Mount("/debug", middleware.Profiler())
-
-	// web embed FS
-	rootRouter.Group(func(r chi.Router) {
-		r.Use(middleware.Compress(5))
-		redirectToIndex := http.RedirectHandler("/web/index.html", http.StatusMovedPermanently)
-		r.Handle("/web", redirectToIndex)
-		r.Handle("/web/", redirectToIndex)
-		r.Handle("/web/*", hashfs.FileServer(hashfs.NewFS(swaggerFS)))
-	})
 
 	graphHttpServer := handler.NewDefaultServer(
 		graph.NewExecutableSchema(
