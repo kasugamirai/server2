@@ -28,6 +28,7 @@ function build_image_go() {
   local GROUP_NAME_TAG
   target_dir="."
   GROUP_NAME_TAG="swiss:latest"
+  # --no-cache
   docker build -f "Dockerfile" "$target_dir" -t "$GROUP_NAME_TAG"
 }
 

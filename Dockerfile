@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=linux/amd64 golang:1.21-bullseye AS build
+FROM --platform=linux/arm64/v8 golang:1.21.0-bullseye AS build
 
 WORKDIR /workspace/app
 
@@ -41,8 +41,7 @@ RUN strip /go-app
 # https://github.com/GoogleContainerTools/distroless/blob/main/base/README.md
 # static: 包含CA /etc/passwd /tmp目录 tzdata时区数据
 # base-debian11: static的基础之上, glibc openssl, 使用libc/cgo的程序需要使用此版本
-#FROM --platform=linux/amd64 gcr.io/distroless/static-debian11
-FROM --platform=linux/amd64 gcr.io/distroless/base-debian11
+FROM --platform=linux/arm64/v8 gcr.io/distroless/base-debian11
 
 WORKDIR /
 
