@@ -39,10 +39,10 @@ func BasicDefs() *ogen.Spec {
 				SetURL("http://localhost:8002/gapi"),
 			ogen.NewServer().
 				SetDescription("development server").
-				SetURL("http://devapi.freefrom.space/gapi"),
+				SetURL("https://devapi.freefrom.space/gapi"),
 			ogen.NewServer().
 				SetDescription("production server").
-				SetURL("http://api.freefrom.space/gapi"),
+				SetURL("https://api.freefrom.space/gapi"),
 		)
 	return s
 }
