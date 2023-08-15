@@ -17,11 +17,15 @@
   },
   "servers": [
     {
-      "url": "http://localhost:8002/api",
+      "url": "http://localhost:8002/gapi",
       "description": "dev server"
     },
     {
-      "url": "http://api.freefrom.space",
+      "url": "http://devapi.freefrom.space/gapi",
+      "description": "development server"
+    },
+    {
+      "url": "http://api.freefrom.space/gapi",
       "description": "production server"
     }
   ],
@@ -151,17 +155,25 @@
                   "items": {
                     "type": "object",
                     "properties": {
-                      "pub": {
-                        "description": "pubkey",
-                        "type": "string"
+                      "pubkey": {
+                        "description": "pubkey in hex string format",
+                        "type": "string",
+                        "maxLength": 64,
+                        "minLength": 64,
+                        "pattern": "[0-9a-fA-F]{64}",
+                        "example": "f0eab82c761167393a15e0a6194b0f1f278b175ed2ac642d7677e9a7b86773e6"
                       },
                       "kind": {
-                        "description": "verified user type",
-                        "type": "string"
+                        "description": "pubkey verified type",
+                        "type": "string",
+                        "enum": [
+                          "blue",
+                          "purple"
+                        ]
                       }
                     },
                     "required": [
-                      "pub",
+                      "pubkey",
                       "kind"
                     ]
                   }
@@ -184,18 +196,31 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "pub": {
-                      "description": "pubkey",
-                      "type": "string"
+                    "pubkey": {
+                      "description": "pubkey in hex string format",
+                      "type": "string",
+                      "maxLength": 64,
+                      "minLength": 64,
+                      "pattern": "[0-9a-fA-F]{64}",
+                      "example": "f0eab82c761167393a15e0a6194b0f1f278b175ed2ac642d7677e9a7b86773e6"
                     },
                     "kind": {
-                      "description": "pubkey",
+                      "description": "pubkey verified type",
+                      "type": "string",
+                      "enum": [
+                        "blue",
+                        "purple"
+                      ]
+                    },
+                    "desc": {
+                      "description": "additional notes",
                       "type": "string"
                     }
                   },
                   "required": [
-                    "pub",
-                    "kind"
+                    "pubkey",
+                    "kind",
+                    "desc"
                   ]
                 }
               }
@@ -242,13 +267,17 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "pub": {
-                      "description": "pub key",
-                      "type": "string"
+                    "pubkey": {
+                      "description": "pubkey in hex string format",
+                      "type": "string",
+                      "maxLength": 64,
+                      "minLength": 64,
+                      "pattern": "[0-9a-fA-F]{64}",
+                      "example": "f0eab82c761167393a15e0a6194b0f1f278b175ed2ac642d7677e9a7b86773e6"
                     }
                   },
                   "required": [
-                    "pub"
+                    "pubkey"
                   ]
                 }
               }

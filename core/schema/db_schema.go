@@ -39,6 +39,16 @@ type OperationLog struct{ ent.Schema }
 // tag for note, rss source, rss notes, etc.
 type Tag struct{ ent.Schema }
 
+type VerifiedUser struct{ ent.Schema }
+
+func (VerifiedUser) Fields() []ent.Field {
+	return []ent.Field{
+		field.Bytes("hex_pub_key").Unique().Comment("pub key in hex format"),
+		field.String("kind"),
+		field.String("desc").Optional(),
+	}
+}
+
 func (RssSource) Fields() []ent.Field {
 	return []ent.Field{
 		// rss_source_fields

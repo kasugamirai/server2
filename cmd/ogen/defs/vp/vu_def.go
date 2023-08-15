@@ -1,9 +1,11 @@
 package vp
 
 import (
+	"encoding/json"
 	"freefrom.space/nobot/cmd/ogen/bs"
 	"freefrom.space/nobot/cmd/ogen/defs/vp/cc"
 	"github.com/ogen-go/ogen"
+	"github.com/samber/lo"
 	"net/http"
 )
 
@@ -62,6 +64,21 @@ func ViDefs(s *ogen.Spec) {
 }
 
 func VpDefs(s *ogen.Spec) {
+	pubkeyProperty := bs.SetExample(ogen.String(), ogen.ExampleValue(`"f0eab82c761167393a15e0a6194b0f1f278b175ed2ac642d7677e9a7b86773e6"`)).
+		SetDescription("pubkey in hex string format").
+		SetMinLength(lo.ToPtr[uint64](64)).
+		SetMaxLength(lo.ToPtr[uint64](64)).
+		SetPattern("[0-9a-fA-F]{64}").
+		ToProperty("pubkey")
+
+	kindProperty := ogen.String().
+		SetEnum([]json.RawMessage{
+			json.RawMessage(`"blue"`),
+			json.RawMessage(`"purple"`),
+		}).
+		SetDescription("pubkey verified type").
+		ToProperty("kind")
+
 	s.AddNamedPathItems(
 		ogen.NewPathItem().
 			SetGet(ogen.NewOperation().
@@ -74,12 +91,8 @@ func VpDefs(s *ogen.Spec) {
 						SetDescription("ok").
 						SetJSONContent(ogen.NewSchema().
 							AddRequiredProperties(
-								ogen.String().
-									SetDescription("pubkey ").
-									ToProperty("pubkey"),
-								ogen.String().
-									SetDescription("verified user type").
-									ToProperty("kind"),
+								pubkeyProperty,
+								kindProperty,
 							).AsArray()).
 						ToNamed(bs.StatusCode(http.StatusOK)),
 				),
@@ -92,12 +105,11 @@ func VpDefs(s *ogen.Spec) {
 				SetRequestBody(ogen.NewRequestBody().
 					SetJSONContent(ogen.NewSchema().
 						AddRequiredProperties(
+							pubkeyProperty,
+							kindProperty,
 							ogen.String().
-								SetDescription("pubkey").
-								ToProperty("pub"),
-							ogen.String().
-								SetDescription("pubkey").
-								ToProperty("kind"),
+								SetDescription("additional notes").
+								ToProperty("desc"),
 						).AsArray()),
 				).
 				AddNamedResponses(ogen.NewResponse().
@@ -119,9 +131,7 @@ func VpDefs(s *ogen.Spec) {
 				SetRequestBody(ogen.NewRequestBody().
 					SetJSONContent(ogen.NewSchema().
 						AddRequiredProperties(
-							ogen.String().
-								SetDescription("pub key").
-								ToProperty("pub"),
+							pubkeyProperty,
 						).AsArray(),
 					)).
 				AddNamedResponses(ogen.NewResponse().

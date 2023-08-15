@@ -49,5 +49,5 @@ WORKDIR /
 #COPY --from=build /usr/share/zoneinfo/Asia/Tokyo /etc/localtime
 COPY --from=build /go-app /go-app
 USER nonroot:nonroot
-EXPOSE 8080
+#EXPOSE 8080
 ENTRYPOINT ["/go-app"]
