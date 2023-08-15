@@ -11,21 +11,20 @@ import (
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/playground"
-	"github.com/robfig/cron/v3"
-
-	"freefrom.space/nobot/api"
-	"freefrom.space/nobot/base"
-	"freefrom.space/nobot/core"
-	"freefrom.space/nobot/graph"
-
-	"freefrom.space/nobot/core/migrate"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/go-chi/httplog"
+	"github.com/robfig/cron/v3"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/rs/zerolog/pkgerrors"
+
+	"freefrom.space/nobot/api"
+	"freefrom.space/nobot/base"
+	"freefrom.space/nobot/core"
+	"freefrom.space/nobot/core/migrate"
+	"freefrom.space/nobot/graph"
 )
 
 func Main() {

@@ -75,8 +75,8 @@ func VpDefs(s *ogen.Spec) {
 						SetJSONContent(ogen.NewSchema().
 							AddRequiredProperties(
 								ogen.String().
-									SetDescription("pubkey").
-									ToProperty("pub"),
+									SetDescription("pubkey ").
+									ToProperty("pubkey"),
 								ogen.String().
 									SetDescription("verified user type").
 									ToProperty("kind"),
