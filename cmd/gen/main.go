@@ -5,10 +5,8 @@ import (
 	"os"
 	"time"
 
-	"entgo.io/contrib/entgql"
 	"entgo.io/ent/entc"
 	"entgo.io/ent/entc/gen"
-	"github.com/99designs/gqlgen/codegen"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
@@ -17,11 +15,6 @@ const (
 	BaseEntPackageName = "freefrom.space/nobot"
 )
 
-func gqlgenDemo() {
-	_ = codegen.ArgSet{}
-	_ = entgql.OrderDirectionAsc
-}
-
 func main() {
 	log.Logger = log.Output(zerolog.ConsoleWriter{
 		Out:        os.Stdout,
@@ -29,13 +22,8 @@ func main() {
 	})
 
 	flag.Bool("h", false, "show help")
-	demoFlag := flag.Bool("a", false, "for go generate go sum entry")
 	flag.Parse()
 	svc := flag.Arg(0)
-
-	if *demoFlag {
-		gqlgenDemo()
-	}
 
 	if svc == "" {
 		// flag.CommandLine.Usage()

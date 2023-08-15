@@ -1,5 +1,4 @@
 # syntax=docker/dockerfile:1
-
 FROM --platform=linux/arm64/v8 golang:1.21.0-bullseye AS build
 
 WORKDIR /workspace/app
@@ -20,11 +19,12 @@ RUN CGO_ENABLED=1 go build ./cmd/cache/build_cache_main.go
 
 COPY core/ ./core/
 COPY eve/ ./eve/
-COPY ogent/ ./ogent/
-COPY cmd/ ./cmd/
-RUN go run cmd/ogen/ogm.go -s vp
+COPY cmd/gen/ ./cmd/gen/
 RUN go run cmd/gen/main.go eve
 RUN go run cmd/gen/main.go core
+COPY cmd/ogen/ ./cmd/ogen/
+COPY ogent/ ./ogent/
+RUN go run cmd/ogen/ogm.go -s vp
 
 # source codes
 COPY api/ ./api/
@@ -32,7 +32,8 @@ COPY base/ ./base/
 COPY graph/ ./graph/
 COPY mtt/ ./mtt/
 COPY twt/ ./twt/
-COPY main.go .
+COPY cmd/internal/ ./cmd/internal/
+COPY cmd/swiss/ ./cmd/swiss/
 
 # build main package
 RUN CGO_ENABLED=1 go build -o /go-app cmd/swiss/swiss.go
