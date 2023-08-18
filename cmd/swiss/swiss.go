@@ -17,6 +17,7 @@ func main() {
 		Commands: []*cli.Command{
 			cmd.Twt,
 			cmd.Api,
+			cmd.ToolkitCli,
 		},
 	}
 	if err := app.Run(os.Args); err != nil {
