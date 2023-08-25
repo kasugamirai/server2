@@ -21,11 +21,11 @@
       "description": "dev server"
     },
     {
-      "url": "http://devapi.freefrom.space/gapi",
+      "url": "https://devapi.freefrom.space/gapi",
       "description": "development server"
     },
     {
-      "url": "http://api.freefrom.space/gapi",
+      "url": "https://api.freefrom.space/gapi",
       "description": "production server"
     }
   ],
