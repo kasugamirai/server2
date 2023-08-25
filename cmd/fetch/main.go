@@ -170,24 +170,21 @@ func fetchHistoryEvents(relayList []string, entClient *eve.Client) {
 
 func FetchCurrentEvents(relayList []string, entClient *eve.Client) {
 	ts := time.Now().Add(-time.Minute * 1)
-	for {
-		until := time.Now()
-		time.Sleep(time.Second * 60)
-		fetchEventByTimeSpan(relayList, entClient,
-			[]int{
-				nostr.KindSetMetadata,
-				nostr.KindTextNote,
-				nostr.KindRecommendServer,
-				nostr.KindContactList,
-				// // nostr.KindEncryptedDirectMessage,
-				// // nostr.KindDeletion,
-				nostr.KindRepost,
-				nostr.KindReaction,
-				1984,
-			},
-			ts, until)
-		ts = until
-	}
+	until := time.Now()
+	time.Sleep(time.Second * 3)
+	fetchEventByTimeSpan(relayList, entClient,
+		[]int{
+			nostr.KindSetMetadata,
+			nostr.KindTextNote,
+			nostr.KindRecommendServer,
+			nostr.KindContactList,
+			// // nostr.KindEncryptedDirectMessage,
+			// // nostr.KindDeletion,
+			nostr.KindRepost,
+			nostr.KindReaction,
+			1984,
+		},
+		ts, until)
 }
 
 func fetchEventByTimeSpan(relayList []string, entClient *eve.Client,
