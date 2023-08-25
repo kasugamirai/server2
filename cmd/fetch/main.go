@@ -131,8 +131,8 @@ func main() {
 	}
 
 	// go fetchEvents(relayPool, relayList, entClient)
-	fetchHistoryEvents(relayList, entClient)
-	// FetchCurrentEvents(relayList, entClient)
+	//fetchHistoryEvents(relayList, entClient)
+	FetchCurrentEvents(relayList, entClient)
 
 	// var gracefulShutdown = make(chan os.Signal, 1)
 	// signal.Notify(gracefulShutdown, syscall.SIGQUIT, syscall.SIGINT, syscall.SIGTERM)

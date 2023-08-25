@@ -18,6 +18,7 @@ func main() {
 			cmd.Twt,
 			cmd.Api,
 			cmd.ToolkitCli,
+			cmd.UiCli,
 		},
 	}
 	if err := app.Run(os.Args); err != nil {
