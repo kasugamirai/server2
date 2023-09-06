@@ -240,8 +240,7 @@ func FetchProfileToLocal(dbClient *core.Client,
 func FetchTwitterToLocal(dbClient *core.Client,
 	scraper *twitterscraper.Scraper, twtUserName string, maxTweets int) error {
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*120)
-	defer cancel()
+	ctx := context.Background()
 
 	for note := range scraper.GetTweets(ctx, twtUserName, maxTweets) {
 		if note.Error != nil {
