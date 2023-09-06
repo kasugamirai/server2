@@ -2,10 +2,20 @@ package twt
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"freefrom.space/nobot/core"
+	"freefrom.space/nobot/core/twitternote"
+	"freefrom.space/nobot/core/twitterprofile"
 	"github.com/carlmjohnson/requests"
+	"github.com/go-faster/errors"
+	twitterscraper "github.com/n0madic/twitter-scraper"
 	"github.com/rs/zerolog/log"
+	"gopkg.in/yaml.v3"
+	"math/rand"
 	"net/http"
+	"os"
+	"time"
 )
 
 const (
@@ -106,5 +116,216 @@ func TwtUserName() error {
 
 	//log.Info().Str("resp", resp).Msg("ok")
 	fmt.Println(resp)
+	return nil
+}
+
+func LoginWithPredefined() (*twitterscraper.Scraper, error) {
+
+	cookieFile := "cookies.json"
+	scraper := twitterscraper.New()
+
+	f, err := os.Open(cookieFile)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			log.Info().Msg("cookies file not found, login & save cookie")
+
+			username := os.Getenv("TWITTER_USERNAME")
+			password := os.Getenv("TWITTER_PASSWORD")
+			email := os.Getenv("TWITTER_EMAIL")
+			err := scraper.Login(username, password, email)
+			if err != nil {
+				return nil, err
+			}
+			log.Info().Bool("logged in ok", scraper.IsLoggedIn()).Msg("login ok")
+			cookies := scraper.GetCookies()
+			if cookies != nil {
+				js, _ := json.Marshal(cookies)
+				f, _ := os.Create(cookieFile)
+				_, err = f.Write(js)
+				if err != nil {
+					log.Warn().
+						Err(err).
+						Msg("write cookies json failed")
+					return nil, err
+				}
+			} else {
+				return nil, err
+			}
+		} else {
+			return nil, err
+		}
+	} else {
+		var cookies []*http.Cookie
+		_ = json.NewDecoder(f).Decode(&cookies)
+		scraper.SetCookies(cookies)
+	}
+	if !scraper.IsLoggedIn() {
+		return nil, err
+	}
+	log.Info().Msg("login ok")
+	scraper.WithDelay(3)
+	scraper.WithReplies(true)
+	return scraper, nil
+}
+
+func FetchProfileToLocal(dbClient *core.Client,
+	scraper *twitterscraper.Scraper, twtUserName string) error {
+	profile, err := scraper.GetProfile(twtUserName)
+	if err != nil {
+		return err
+	}
+	log.Info().
+		Str("name", profile.Name).
+		Str("url", profile.URL).
+		Interface("p", profile).
+		Msg("profile")
+
+	rawYamlStr, err := yaml.Marshal(profile)
+	if err != nil {
+		return err
+	}
+
+	ctx := context.Background()
+
+	profileCreator := dbClient.TwitterProfile.Create().
+		SetRawYaml(string(rawYamlStr)).
+		SetUserName(profile.Username).
+		SetName(profile.Name).
+		SetUserID(profile.UserID).
+		SetAvatar(profile.Avatar).
+		SetBanner(profile.Banner).
+		SetBiography(profile.Biography).
+		SetBirthday(profile.Birthday).
+		SetFollowersCount(profile.FollowersCount).
+		SetFollowingCount(profile.FollowingCount).
+		SetFriendsCount(profile.FriendsCount).
+		SetListedCount(profile.ListedCount).
+		SetLikesCount(profile.LikesCount).
+		SetTwitterCount(profile.TweetsCount).
+		SetNillableJoinedTime(profile.Joined).
+		SetLocation(profile.Location).
+		SetURL(profile.URL).
+		SetWebsite(profile.Website)
+
+	if len(profile.PinnedTweetIDs) > 0 {
+		profileCreator.SetPinnedNoteID(profile.PinnedTweetIDs[0])
+	}
+
+	dbProfileID, err := profileCreator.
+		OnConflictColumns(twitterprofile.FieldUserID).
+		UpdateNewValues().
+		ID(ctx)
+	// upsert方法由于没有读db, 其结果是不确定的,所以没有返回完整对象的save方法. (create有)
+
+	if err != nil {
+		return err
+	}
+
+	log.Info().
+		Str("username", twtUserName).
+		Int("db id", dbProfileID).
+		Msg("save to db ok")
+
+	_ = dbClient.TwitterFetchHistory.Create().
+		SetFetchType("profile").
+		SetFetchAt(time.Now()).
+		SetContent(string(rawYamlStr)).
+		SetItemID(profile.UserID).
+		SetName(profile.Name).
+		Exec(ctx)
+
+	return nil
+}
+
+func FetchTwitterToLocal(dbClient *core.Client,
+	scraper *twitterscraper.Scraper, twtUserName string, maxTweets int) error {
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second*120)
+	defer cancel()
+
+	for note := range scraper.GetTweets(ctx, twtUserName, maxTweets) {
+		if note.Error != nil {
+			log.Err(note.Error).Msg("get tweets failed")
+			return note.Error
+		}
+		rawYamlStr, err := yaml.Marshal(note)
+		if err != nil {
+			return err
+		}
+
+		log.Info().
+			Str("text", note.Text).
+			Str("name", note.Name).
+			Time("post at", note.TimeParsed).
+			Msg("load one twitter")
+
+		noteCreator := dbClient.TwitterNote.Create().
+			SetID(note.ID).
+			SetRawYaml(string(rawYamlStr)).
+			SetUserID(note.UserID).
+			SetUserName(note.Username).
+			SetText(note.Text).
+			SetConversationID(note.ConversationID).
+			SetPermanentURL(note.PermanentURL).
+			SetIsPin(note.IsPin).
+			SetIsReply(note.IsReply).
+			SetIsRetweet(note.IsRetweet).
+			SetRetweetedStatusID(note.RetweetedStatusID).
+			SetPostAt(note.TimeParsed).
+			SetReplyTo(note.InReplyToStatusID).
+			SetSensitiveContent(note.SensitiveContent).
+			SetLikes(note.Likes).
+			SetViews(note.Views).
+			SetRetweets(note.Retweets).
+			SetReplies(note.Replies).
+			SetUrls(note.URLs).
+			SetHTMLText(note.HTML).
+			SetHashTags(note.Hashtags)
+
+		var photoIDList []string
+		var photoURLList []string
+		for _, photo := range note.Photos {
+			photoIDList = append(photoIDList, photo.ID)
+			photoURLList = append(photoURLList, photo.URL)
+		}
+		noteCreator.SetPhotoIds(photoIDList).
+			SetPhotoUrls(photoURLList)
+
+		var videoIDList []string
+		var videoPreviewList []string
+		var videoURLList []string
+		for _, video := range note.Videos {
+			videoIDList = append(videoIDList, video.ID)
+			videoURLList = append(videoURLList, video.URL)
+			videoPreviewList = append(videoPreviewList, video.URL)
+		}
+		noteCreator.SetVideoID(videoIDList).
+			SetVideoPreview(videoPreviewList).
+			SetVideoUrls(videoURLList)
+
+		var mentionID []string
+		var mentionName []string
+		var mentionUserName []string
+		for _, mention := range note.Mentions {
+			mentionID = append(mentionID, mention.ID)
+			mentionName = append(mentionName, mention.Name)
+			mentionUserName = append(mentionUserName, mention.Username)
+		}
+		noteCreator.SetMentionID(mentionID).
+			SetMentionName(mentionName).
+			SetMentionUsername(mentionUserName)
+
+		err = noteCreator.OnConflictColumns(twitternote.FieldID).
+			UpdateNewValues().
+			Exec(ctx)
+		if err != nil {
+			return err
+		}
+
+		minSleep := 1
+		maxSleep := 2
+		sleepTime := rand.Intn(maxSleep-minSleep+1) + minSleep
+		time.Sleep(time.Second * time.Duration(sleepTime))
+	}
 	return nil
 }

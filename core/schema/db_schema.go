@@ -41,6 +41,12 @@ type Tag struct{ ent.Schema }
 
 type VerifiedUser struct{ ent.Schema }
 
+type TwitterProfile struct{ ent.Schema }
+type TwitterNote struct{ ent.Schema }
+
+// 存储profile获取历史等, 可以用来追踪随时间变化的关注者数量, 历史签名, 历史头像等信息, 也算是可能重复获取的profile没有浪费
+type TwitterFetchHistory struct{ ent.Schema }
+
 func (VerifiedUser) Fields() []ent.Field {
 	return []ent.Field{
 		field.Bytes("hex_pub_key").Unique().Comment("pub key in hex format"),
@@ -264,4 +270,83 @@ func (OperationLog) Fields() []ent.Field {
 
 func (OperationLog) Edges() []ent.Edge {
 	return []ent.Edge{}
+}
+
+func (TwitterProfile) Fields() []ent.Field {
+	return []ent.Field{
+		// required
+		field.String("user_id").Unique().Comment("数字型唯一id, 如: 1687343259759349761"),
+		field.String("user_name").Unique().Comment("用户可见的 唯一id: 如: Chai20230817 可修改,同一时间点不能重复"),
+		field.String("name").Comment("显示名 如 柴静"),
+		field.String("raw_yaml").Comment("raw profile data"),
+
+		field.Time("joined_time").Optional().Comment("joined field on profile"),
+		field.Int("likes_count").Optional().Comment("like count"),
+		field.Int("listed_count").Optional().Comment("listed count"),
+		field.Int("followers_count").Optional().Comment(""),
+		field.Int("following_count").Optional().Comment(""),
+		field.Int("friends_count").Optional().Comment(""),
+		field.Int("twitter_count").Optional().Comment(""),
+		field.String("pinned_note_id").Optional().Comment("原字段是多个值,这里只取第一个吧"),
+
+		field.String("avatar").Optional().Comment(""),
+		field.String("banner").Optional().Comment(""),
+		field.String("biography").Optional().Comment(""),
+		field.String("birthday").Optional().Comment(""),
+		field.String("location").Optional().Comment(""),
+		field.String("url").Optional().Comment(""),
+		field.String("website").Optional().Comment(""),
+	}
+}
+func (TwitterNote) Fields() []ent.Field {
+	return []ent.Field{
+		// required
+		field.String("id").Unique().Comment("note unique id"),
+
+		field.String("user_id").Comment("author id, (先不使用外键约束)"),
+		field.String("user_name").Comment("user name"),
+		field.String("conversation_id").Comment("conversation id"),
+		field.String("text").Comment("原文形式的推文"),
+
+		field.Int("likes").Comment("like count"),
+		field.Int("replies").Comment("replies count"),
+		field.Int("retweets").Comment("retweets count"),
+		field.Int("views").Comment("view count"),
+
+		field.Strings("photo_ids").Optional().Comment("photo ids"),
+		field.Strings("photo_urls").Optional().Comment("photo urls"),
+
+		field.Strings("video_id").Optional().Comment("video urls"),
+		field.Strings("video_preview").Optional().Comment("video preview"),
+		field.Strings("video_urls").Optional().Comment("video urls"),
+
+		field.Strings("mention_id").Optional().Comment("mention id"),
+		field.Strings("mention_username").Optional().Comment("mention username"),
+		field.Strings("mention_name").Optional().Comment("mention name"),
+
+		field.String("retweeted_status_id").Optional().Comment("retweeted target"),
+		field.Bool("is_retweet").Optional(),
+
+		field.Time("post_at").Comment("post time").Optional(),
+		field.Strings("urls").Optional(),
+
+		field.String("html_text").Optional().Comment("content in html format"),
+		field.String("permanent_url").Optional(),
+		field.Bool("is_reply").Optional(),
+		field.Bool("is_pin").Optional(),
+		field.Bool("sensitive_content").Optional(),
+		field.String("reply_to").Optional(),
+		field.String("raw_yaml").Comment("raw twitter data in yaml format"),
+		field.Strings("hash_tags").Comment("twitter tags"),
+	}
+}
+
+func (TwitterFetchHistory) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("item_id").Comment("profile id, twitter id, ..."),
+		field.String("name").Comment("readable name"),
+		field.String("fetch_type").Comment("profile twitter ..."),
+		field.Time("fetch_at").Default(time.Now),
+		field.String("content").Comment("fetch result in yaml format"),
+	}
 }
