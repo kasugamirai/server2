@@ -164,7 +164,7 @@ func LoginWithPredefined() (*twitterscraper.Scraper, error) {
 	}
 	log.Info().Msg("login ok")
 	scraper.WithDelay(3)
-	scraper.WithReplies(true)
+	//scraper.WithReplies(true)
 	return scraper, nil
 }
 
@@ -241,6 +241,7 @@ func FetchTwitterToLocal(dbClient *core.Client,
 	scraper *twitterscraper.Scraper, twtUserName string, maxTweets int) error {
 
 	ctx := context.Background()
+	i := 0
 
 	for note := range scraper.GetTweets(ctx, twtUserName, maxTweets) {
 		if note.Error != nil {
@@ -252,11 +253,17 @@ func FetchTwitterToLocal(dbClient *core.Client,
 			return err
 		}
 
+		i += 1
 		log.Info().
 			Str("text", note.Text).
 			Str("name", note.Name).
+			Int("count", i).
+			Bool("retweeted not empty ?", note.RetweetedStatus != nil).
+			Bool("quoted not empty ?", note.QuotedStatus != nil).
+			Bool("in_reply_to not empty ?", note.InReplyToStatus != nil).
+			Int("thread len", len(note.Thread)).
 			Time("post at", note.TimeParsed).
-			Msg("load one twitter")
+			Msg("new twitter from channel")
 
 		noteCreator := dbClient.TwitterNote.Create().
 			SetID(note.ID).
@@ -321,10 +328,10 @@ func FetchTwitterToLocal(dbClient *core.Client,
 			return err
 		}
 
-		minSleep := 1
-		maxSleep := 2
+		minSleep := 300
+		maxSleep := 1000
 		sleepTime := rand.Intn(maxSleep-minSleep+1) + minSleep
-		time.Sleep(time.Second * time.Duration(sleepTime))
+		time.Sleep(time.Millisecond * time.Duration(sleepTime))
 	}
 	return nil
 }

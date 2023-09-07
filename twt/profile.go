@@ -1,0 +1,228 @@
+package twt
+
+import (
+	"context"
+	"encoding/json"
+	"freefrom.space/nobot/core"
+	"freefrom.space/nobot/core/twitterprofile"
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
+	"github.com/rs/zerolog/log"
+	"github.com/urfave/cli/v2"
+	"time"
+)
+
+var UpsertProfileCmd = &cli.Command{
+	Name:    "profile-upsert",
+	Aliases: []string{"pu"},
+	Usage:   "upsert profile by user name",
+	Flags: []cli.Flag{
+		&cli.StringSliceFlag{
+			Name:    "username",
+			Aliases: []string{"u"},
+			//Required: true,
+			Usage: "twitter user name, 可以重复设置,一次获取多位用户的profile",
+		},
+	},
+	Action: func(cliCtx *cli.Context) error {
+		// open db
+		dbClient, err := core.Open("sqlite3", "file:data.db?_fk=true")
+		if err != nil {
+			return err
+		}
+		defer func(client *core.Client) {
+			_ = client.Close()
+		}(dbClient)
+
+		// login twitter api
+		scraper, err := LoginWithPredefined()
+		if err != nil {
+			return err
+		}
+
+		// fetch profiles and save to db
+		userNameList := cliCtx.StringSlice("username")
+		for _, userName := range userNameList {
+			if err := FetchProfileToLocal(dbClient, scraper, userName); err != nil {
+				log.Err(err).
+					Str("username", userName).
+					Msg("upsert profile failed")
+			}
+			time.Sleep(time.Second * 1)
+		}
+		return nil
+	},
+}
+
+var ProfileUpdateCmd = &cli.Command{
+	Name:    "profile-update",
+	Aliases: []string{"pu"},
+	Usage:   "update profiles",
+	Flags: []cli.Flag{
+		&cli.StringFlag{
+			Name:    "cmd",
+			Aliases: []string{"c"},
+			Usage: `
+create-nostr: create keys
+create-profile: create profile and publish to relays
+`,
+		},
+	},
+	Action: func(cliCtx *cli.Context) error {
+		// open db
+		dbClient, err := core.Open("sqlite3", "file:data.db?_fk=true")
+		if err != nil {
+			return err
+		}
+		defer func(client *core.Client) {
+			_ = client.Close()
+		}(dbClient)
+		ctx := context.Background()
+
+		cmd := cliCtx.String("cmd")
+		switch cmd {
+		default:
+			log.Info().Str("cmd", cmd).Msg("unknown cmd")
+		case "create-profile":
+
+			log.Info().Msg("create nostr profile")
+
+			pq := dbClient.TwitterProfile.Query().
+				Where(twitterprofile.NsecKeyNotNil(),
+					twitterprofile.PublishNostrEQ(true),
+				)
+
+			profileList, err := pq.
+				All(ctx)
+			if err != nil {
+				return err
+			}
+			for _, profile := range profileList {
+				log.Info().
+					Str("display name", profile.Name).
+					Str("user name", profile.UserName).
+					Msg("create nostr profile")
+
+				metadataJsonStr, _ := json.Marshal(Metadata{
+					Name:        profile.Name,
+					DisplayName: profile.Name,
+					UserName:    profile.UserName,
+					Website:     profile.Website,
+					Picture:     profile.Avatar,
+					Banner:      profile.Banner,
+					About:       profile.Biography,
+					NIP05:       "",
+					LUD16:       "",
+					Location:    profile.Location,
+					SrcURL:      profile.URL,
+				})
+
+				metaEvent := &nostr.Event{
+					CreatedAt: nostr.Now(),
+					Kind:      nostr.KindSetMetadata,
+					Tags:      make(nostr.Tags, 0),
+					Content:   string(metadataJsonStr),
+				}
+				_ = metaEvent.Sign(profile.PrivateKeyHex)
+				log.Info().Msg(metaEvent.String())
+			}
+		case "create-nostr":
+			log.Info().Msg("create nostr keys for twitter profiles")
+
+			pq := dbClient.TwitterProfile.Query().
+				Where(twitterprofile.NsecKeyIsNil())
+
+			profileList, err := pq.
+				All(ctx)
+			if err != nil {
+				return err
+			}
+			for _, profile := range profileList {
+				log.Info().
+					Str("display name", profile.Name).
+					Str("user name", profile.UserName).
+					Msg("profile nostr keys missing")
+
+				secKeyHex := nostr.GeneratePrivateKey()
+				secKeyNIP19, _ := nip19.EncodePrivateKey(secKeyHex)
+				pubKeyHex, _ := nostr.GetPublicKey(secKeyHex)
+				pubKeyNIP19, _ := nip19.EncodePublicKey(pubKeyHex)
+				err = dbClient.TwitterProfile.UpdateOne(profile).
+					SetNsecKey(secKeyNIP19).
+					SetNpubKey(pubKeyNIP19).
+					SetPrivateKeyHex(secKeyHex).
+					SetPublicKeyHex(pubKeyHex).
+					SetPublishNostr(false).
+					Exec(ctx)
+				if err != nil {
+					log.Err(err).Msg("update profile failed")
+				}
+			}
+		}
+
+		return nil
+	},
+}
+
+type Metadata struct {
+	Name        string `json:"name,omitempty"`
+	About       string `json:"about,omitempty"`
+	Picture     string `json:"picture,omitempty"`
+	NIP05       string `json:"nip05,omitempty"`
+	Banner      string `json:"banner,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	LUD16       string `json:"lud16,omitempty"`
+	UserName    string `json:"username,omitempty"`
+	Website     string `json:"website,omitempty"`
+	Location    string `json:"location,omitempty"`
+	SrcURL      string `json:"src_url,omitempty"`
+}
+
+var ProfileListCmd = &cli.Command{
+	Name:    "profile-list",
+	Aliases: []string{"pl"},
+	Usage:   "list local profiles",
+	Flags: []cli.Flag{
+		&cli.BoolFlag{
+			Name:    "all",
+			Aliases: []string{"a"},
+			Usage:   "show all profiles, default only show active profiles",
+		},
+	},
+	Action: func(cliCtx *cli.Context) error {
+		// open db
+		dbClient, err := core.Open("sqlite3", "file:data.db?_fk=true")
+		if err != nil {
+			return err
+		}
+		defer func(client *core.Client) {
+			_ = client.Close()
+		}(dbClient)
+		ctx := context.Background()
+
+		showAll := cliCtx.Bool("all")
+
+		pq := dbClient.TwitterProfile.Query()
+
+		if !showAll {
+			pq.Where(twitterprofile.ActiveEQ(true))
+		}
+
+		profileList, err := pq.
+			All(ctx)
+		if err != nil {
+			return err
+		}
+		for _, profile := range profileList {
+			log.Info().
+				Str("display name", profile.Name).
+				Str("user name", profile.UserName).
+				Int("profile note count", profile.TwitterCount).
+				Int("followers count", profile.FollowersCount).
+				Bool("active (是否启用推文自动更新)?", profile.Active).
+				Msg("profile")
+		}
+
+		return nil
+	},
+}

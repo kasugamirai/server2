@@ -279,6 +279,7 @@ func (TwitterProfile) Fields() []ent.Field {
 		field.String("user_name").Unique().Comment("用户可见的 唯一id: 如: Chai20230817 可修改,同一时间点不能重复"),
 		field.String("name").Comment("显示名 如 柴静"),
 		field.String("raw_yaml").Comment("raw profile data"),
+		field.Bool("active").Optional().Comment("内部字段,是否继续更新此profile所对应的推文"),
 
 		field.Time("joined_time").Optional().Comment("joined field on profile"),
 		field.Int("likes_count").Optional().Comment("like count"),
@@ -296,6 +297,12 @@ func (TwitterProfile) Fields() []ent.Field {
 		field.String("location").Optional().Comment(""),
 		field.String("url").Optional().Comment(""),
 		field.String("website").Optional().Comment(""),
+
+		field.String("nsec_key").Unique().Optional(),
+		field.String("npub_key").Optional(),
+		field.String("private_key_hex").Optional(),
+		field.String("public_key_hex").Optional(),
+		field.Bool("publish_nostr").Default(false).Optional(),
 	}
 }
 func (TwitterNote) Fields() []ent.Field {
