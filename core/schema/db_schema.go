@@ -345,6 +345,10 @@ func (TwitterNote) Fields() []ent.Field {
 		field.String("reply_to").Optional(),
 		field.String("raw_yaml").Comment("raw twitter data in yaml format"),
 		field.Strings("hash_tags").Comment("twitter tags"),
+
+		field.String("event").Optional().Comment("nostr event"),
+		field.String("event_id").Optional().Comment("event id"),
+		field.Time("published_at").Optional().Comment("成功发布时间"),
 	}
 }
 

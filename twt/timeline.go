@@ -3,7 +3,9 @@ package twt
 import (
 	"context"
 	"freefrom.space/nobot/core"
+	"freefrom.space/nobot/core/twitternote"
 	"freefrom.space/nobot/core/twitterprofile"
+	"github.com/nbd-wtf/go-nostr"
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v2"
 	"time"
@@ -152,3 +154,124 @@ const (
 	sqliteDriver     = "sqlite3"
 	sqliteDataSource = "file:data.db?_fk=true"
 )
+
+var SimplePublishCmd = &cli.Command{
+	Name:    "note-publish",
+	Aliases: []string{"np"},
+	Usage:   "publish all un published notes",
+	Flags: []cli.Flag{
+		&cli.IntFlag{
+			Name:    "count",
+			Aliases: []string{"c"},
+			Value:   3,
+			Usage:   "publish top n count",
+		},
+		&cli.BoolFlag{
+			Name:    "all",
+			Aliases: []string{"a"},
+			Usage:   "load all known profile",
+		},
+	},
+	Action: func(cliCtx *cli.Context) error {
+		showAll := cliCtx.Bool("all")
+		maxCount := cliCtx.Int("count")
+
+		// open db
+		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+		if err != nil {
+			return err
+		}
+		defer func(client *core.Client) {
+			_ = client.Close()
+		}(dbClient)
+		ctx := context.Background()
+
+		pq := dbClient.TwitterProfile.Query()
+
+		if !showAll {
+			pq.Where(twitterprofile.ActiveEQ(true),
+				twitterprofile.PublishNostrEQ(true),
+			)
+		}
+
+		profileList, err := pq.
+			All(ctx)
+		if err != nil {
+			return err
+		}
+
+		totalNoteCount, err := dbClient.TwitterNote.Query().Count(context.Background())
+		if err != nil {
+			return err
+		}
+		log.Info().
+			Int("user count", len(profileList)).
+			Int("check count", maxCount).
+			Int("current note count", totalNoteCount).
+			Msg("publish notes")
+
+		for _, profile := range profileList {
+			log.Info().
+				Str("display name", profile.Name).
+				Str("user name", profile.UserName).
+				Int("profile note count", profile.TwitterCount).
+				Int("followers count", profile.FollowersCount).
+				Msg("publish to nostr")
+
+			noteList, err := dbClient.TwitterNote.Query().
+				Where(twitternote.UserIDEQ(profile.UserID),
+					twitternote.EventIDIsNil()).
+				Limit(maxCount).
+				All(ctx)
+			if err != nil {
+				return err
+			}
+
+			// one pool for one profile
+			relayPool := nostr.NewSimplePool(context.Background())
+
+			for _, note := range noteList {
+
+				content := note.Text
+				for _, photoURL := range note.PhotoUrls {
+					content += " " + photoURL
+				}
+
+				textEvent := &nostr.Event{
+					CreatedAt: nostr.Now(),
+					Kind:      nostr.KindTextNote,
+					Tags:      make(nostr.Tags, 0),
+					Content:   content,
+				}
+
+				_ = textEvent.Sign(profile.PrivateKeyHex)
+				log.Info().
+					Str("e", textEvent.String()).
+					Msg("event")
+
+				status, err := PublishSignedEventToRelay(context.Background(),
+					relayPool, "wss://dev.freerelay.xyz", textEvent)
+				if err != nil {
+					return err
+				}
+
+				_ = dbClient.TwitterNote.UpdateOne(note).
+					SetEventID(textEvent.ID).
+					SetEvent(textEvent.String()).
+					SetPublishedAt(textEvent.CreatedAt.Time()).
+					Exec(context.Background())
+
+				log.Info().
+					Str("text", note.Text).
+					Str("status", status.String()).
+					Str("name", note.UserName).
+					Str("event id", textEvent.ID).
+					Msg("publish note to nostr")
+			}
+
+			time.Sleep(time.Second * 1)
+		}
+
+		return nil
+	},
+}

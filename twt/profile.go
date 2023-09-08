@@ -64,7 +64,7 @@ var ProfileUpdateCmd = &cli.Command{
 			Aliases: []string{"c"},
 			Usage: `
 create-nostr: create keys
-create-profile: create profile and publish to relays
+update-profile: update current profile and publish to relays
 `,
 		},
 	},
@@ -83,7 +83,7 @@ create-profile: create profile and publish to relays
 		switch cmd {
 		default:
 			log.Info().Str("cmd", cmd).Msg("unknown cmd")
-		case "create-profile":
+		case "update-profile":
 
 			log.Info().Msg("create nostr profile")
 
@@ -114,7 +114,7 @@ create-profile: create profile and publish to relays
 					NIP05:       "",
 					LUD16:       "",
 					Location:    profile.Location,
-					SrcURL:      profile.URL,
+					Src:         profile.URL,
 				})
 
 				metaEvent := &nostr.Event{
@@ -124,7 +124,17 @@ create-profile: create profile and publish to relays
 					Content:   string(metadataJsonStr),
 				}
 				_ = metaEvent.Sign(profile.PrivateKeyHex)
-				log.Info().Msg(metaEvent.String())
+				relayPool := nostr.NewSimplePool(context.Background())
+				status, err := PublishSignedEventToRelay(context.Background(),
+					relayPool, "wss://dev.freerelay.xyz", metaEvent)
+				if err != nil {
+					return err
+				}
+				log.Info().
+					Str("status", status.String()).
+					Str("event", metaEvent.String()).
+					Msg("update profile to relay ok")
+
 			}
 		case "create-nostr":
 			log.Info().Msg("create nostr keys for twitter profiles")
@@ -164,6 +174,26 @@ create-profile: create profile and publish to relays
 	},
 }
 
+type RelayStatus struct {
+	RelayURL string
+	Status   string
+}
+
+func PublishSignedEventToRelay(ctx context.Context,
+	rp *nostr.SimplePool,
+	relayURL string, event *nostr.Event,
+) (nostr.Status, error) {
+	relay, err := rp.EnsureRelay(relayURL)
+	if err != nil {
+		return nostr.PublishStatusFailed, err
+	}
+	if status, err := relay.Publish(ctx, *event); err != nil {
+		return nostr.PublishStatusFailed, err
+	} else {
+		return status, nil
+	}
+}
+
 type Metadata struct {
 	Name        string `json:"name,omitempty"`
 	About       string `json:"about,omitempty"`
@@ -175,7 +205,8 @@ type Metadata struct {
 	UserName    string `json:"username,omitempty"`
 	Website     string `json:"website,omitempty"`
 	Location    string `json:"location,omitempty"`
-	SrcURL      string `json:"src_url,omitempty"`
+	Src         string `json:"src,omitempty"`
+	IsBot       bool   `json:"is_bot,omitempty"`
 }
 
 var ProfileListCmd = &cli.Command{

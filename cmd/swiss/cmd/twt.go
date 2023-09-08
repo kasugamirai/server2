@@ -17,6 +17,7 @@ var Twt = &cli.Command{
 		twt.ProfileUpdateCmd,
 		twt.TimeLineSimpleCmd,
 		twt.TimeLineCheckNewCmd,
+		twt.SimplePublishCmd,
 		{
 			Name:    "dev",
 			Aliases: []string{"d"},
