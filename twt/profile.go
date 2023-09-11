@@ -71,10 +71,13 @@ update-profile: update current profile and publish to relays
 `,
 		},
 		DbFlag,
+		RelayFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
 		// open db
 		dataFile := cliCtx.String("db")
+		relayList := cliCtx.StringSlice("relay")
+
 		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
 			return err
@@ -132,7 +135,7 @@ update-profile: update current profile and publish to relays
 
 				relayPool := nostr.NewSimplePool(context.Background())
 				status, err := PublishSignedEventToRelay(context.Background(),
-					relayPool, BirdMirrorTargetRelay, metaEvent)
+					relayPool, relayList, metaEvent)
 				if err != nil {
 					log.Err(err).Msg("update profile failed")
 				} else {

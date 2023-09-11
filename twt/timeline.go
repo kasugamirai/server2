@@ -200,6 +200,7 @@ var SimplePublishCmd = &cli.Command{
 			Usage:   "load all known profile",
 		},
 		DbFlag,
+		RelayFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
 		showAll := cliCtx.Bool("all")
@@ -290,12 +291,6 @@ var SimplePublishCmd = &cli.Command{
 		return nil
 	},
 }
-
-var (
-	BirdMirrorTargetRelay = []string{
-		"wss://dev.freerelay.xyz",
-	}
-)
 
 var (
 	DbFlag = &cli.StringFlag{
