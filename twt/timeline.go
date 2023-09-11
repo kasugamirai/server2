@@ -2,6 +2,7 @@ package twt
 
 import (
 	"context"
+	"fmt"
 	"freefrom.space/nobot/core"
 	"freefrom.space/nobot/core/twitternote"
 	"freefrom.space/nobot/core/twitterprofile"
@@ -44,14 +45,16 @@ var TimeLineSimpleCmd = &cli.Command{
 			Value:   false,
 			Usage:   "show verbose log",
 		},
+		DbFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
 		userNameList := cliCtx.StringSlice("username")
 		maxCount := cliCtx.Int("count")
 		verbose := cliCtx.Bool("verbose")
+		dataFile := cliCtx.String("db")
 
 		// open db
-		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if verbose {
 			dbClient = dbClient.Debug()
 		}
@@ -97,13 +100,15 @@ var TimeLineCheckNewCmd = &cli.Command{
 			Aliases: []string{"a"},
 			Usage:   "load all known profile",
 		},
+		DbFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
 		showAll := cliCtx.Bool("all")
 		maxCount := cliCtx.Int("count")
+		dataFile := cliCtx.String("db")
 
 		// open db
-		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
 			return err
 		}
@@ -171,9 +176,12 @@ var TimeLineCheckNewCmd = &cli.Command{
 }
 
 const (
-	sqliteDriver     = "sqlite3"
-	sqliteDataSource = "file:data.db?_fk=true"
+	sqliteDriver = "sqlite3"
 )
+
+func SqliteDataSourceByFile(filename string) string {
+	return fmt.Sprintf("file:%s?_fk=true", filename)
+}
 
 var SimplePublishCmd = &cli.Command{
 	Name:    "note-publish",
@@ -191,14 +199,16 @@ var SimplePublishCmd = &cli.Command{
 			Aliases: []string{"a"},
 			Usage:   "load all known profile",
 		},
+		DbFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
 		showAll := cliCtx.Bool("all")
 		maxCount := cliCtx.Int("count")
 		relayList := cliCtx.StringSlice("relay")
+		dataFile := cliCtx.String("db")
 
 		// open db
-		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
 			return err
 		}
@@ -287,6 +297,28 @@ var (
 	}
 )
 
+var (
+	DbFlag = &cli.StringFlag{
+		Name:    "db",
+		Aliases: []string{"d"},
+		Value:   "data.db",
+		Usage:   "local sqlite database file",
+	}
+
+	VerboseFlag = &cli.BoolFlag{
+		Name:    "verbose",
+		Aliases: []string{"v"},
+		Value:   false,
+		Usage:   "show verbose log",
+	}
+	RelayFlag = &cli.StringSliceFlag{
+		Name:     "relay",
+		Aliases:  []string{"r"},
+		Required: true,
+		Usage:    "target relay list, 可以重复设置. wss://freerelay.xyz",
+	}
+)
+
 var FetchPublishCmd = &cli.Command{
 	Name:    "fetch-publish",
 	Aliases: []string{"fp"},
@@ -294,40 +326,39 @@ var FetchPublishCmd = &cli.Command{
 执行间隔在上一层任务编排时指定参数.
 `,
 	Flags: []cli.Flag{
+		DbFlag,
 		&cli.IntFlag{
 			Name:    "count",
 			Aliases: []string{"c"},
 			Value:   3,
-			Usage:   "publish top n count",
+			Usage:   "fetch and save publish max n count",
 		},
+		RelayFlag,
 		&cli.StringSliceFlag{
 			Name:     "username",
 			Aliases:  []string{"u"},
 			Required: true,
-			Usage:    "twitter user name, 可以重复设置,一次获取多位用户的profile",
-		},
-		&cli.StringSliceFlag{
-			Name:     "relay",
-			Aliases:  []string{"r"},
-			Required: true,
-			Usage:    "target relay list, 可以重复设置. wss://freerelay.xyz",
+			Usage:    "twitter user name, 可以重复设置,一次处理多位用户的profile",
 		},
 		&cli.BoolFlag{
-			Name:    "verbose",
-			Aliases: []string{"v"},
+			Name:    "migrate",
+			Aliases: []string{"m"},
 			Value:   false,
-			Usage:   "show verbose log",
+			Usage:   "run db migrate on startup",
 		},
 	},
 	Action: func(cliCtx *cli.Context) error {
 		userNameList := cliCtx.StringSlice("username")
 		maxCount := cliCtx.Int("count")
 		verbose := cliCtx.Bool("verbose")
+		migrate := cliCtx.Bool("migrate")
 		relayList := cliCtx.StringSlice("relay")
+		dataFile := cliCtx.String("db")
 
 		// open db
-		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
+			log.Err(err).Msg("open data file failed")
 			return err
 		}
 		defer func(client *core.Client) {
@@ -335,6 +366,13 @@ var FetchPublishCmd = &cli.Command{
 		}(dbClient)
 		if verbose {
 			dbClient = dbClient.Debug()
+		}
+		if migrate {
+			if err := dbClient.Schema.Create(context.Background()); err != nil {
+				log.Err(err).Msg("migrate db failed")
+			} else {
+				log.Info().Msg("migrate db ok")
+			}
 		}
 		ctx := context.Background()
 		pq := dbClient.TwitterProfile.Query()
@@ -344,6 +382,10 @@ var FetchPublishCmd = &cli.Command{
 			All(ctx)
 		if err != nil {
 			return err
+		}
+
+		if len(profileList) < len(userNameList) {
+			log.Warn().Msg("not all username in args found in profile table")
 		}
 
 		// login twitter api

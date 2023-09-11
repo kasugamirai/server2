@@ -11,8 +11,12 @@ var InitCmd = &cli.Command{
 	Name:    "init",
 	Aliases: []string{"i"},
 	Usage:   "update db schema",
-	Action: func(ctx *cli.Context) error {
-		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+	Flags: []cli.Flag{
+		DbFlag,
+	},
+	Action: func(cliCtx *cli.Context) error {
+		dataFile := cliCtx.String("db")
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
 			return err
 		}

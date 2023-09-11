@@ -16,7 +16,7 @@ import (
 var UpsertProfileCmd = &cli.Command{
 	Name:    "profile-upsert",
 	Aliases: []string{"pu"},
-	Usage:   "upsert profile by user name",
+	Usage:   "从推特获取profile到本地并保存",
 	Flags: []cli.Flag{
 		&cli.StringSliceFlag{
 			Name:    "username",
@@ -24,10 +24,12 @@ var UpsertProfileCmd = &cli.Command{
 			//Required: true,
 			Usage: "twitter user name, 可以重复设置,一次获取多位用户的profile",
 		},
+		DbFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
 		// open db
-		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+		dataFile := cliCtx.String("db")
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
 			return err
 		}
@@ -58,7 +60,7 @@ var UpsertProfileCmd = &cli.Command{
 var ProfileUpdateCmd = &cli.Command{
 	Name:    "profile-update",
 	Aliases: []string{"pu"},
-	Usage:   "update profiles",
+	Usage:   "对已经获取到本地的profile 创建 nostr key, 或更新profile event到relay",
 	Flags: []cli.Flag{
 		&cli.StringFlag{
 			Name:    "cmd",
@@ -68,10 +70,12 @@ create-nostr: create keys
 update-profile: update current profile and publish to relays
 `,
 		},
+		DbFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
 		// open db
-		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+		dataFile := cliCtx.String("db")
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
 			return err
 		}
@@ -255,10 +259,12 @@ var ProfileListCmd = &cli.Command{
 			Aliases: []string{"a"},
 			Usage:   "show all profiles, default only show active profiles",
 		},
+		DbFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
 		// open db
-		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
+		dataFile := cliCtx.String("db")
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
 			return err
 		}
