@@ -243,6 +243,10 @@ func FetchTwitterToLocal(dbClient *core.Client,
 	ctx := context.Background()
 	i := 0
 
+	fetchedTime := time.Now()
+
+	var thisFetchedNoteIDList []string
+
 	for note := range scraper.GetTweets(ctx, twtUserName, maxTweets) {
 		if note.Error != nil {
 			log.Err(note.Error).Msg("get tweets failed")
@@ -253,20 +257,24 @@ func FetchTwitterToLocal(dbClient *core.Client,
 			return err
 		}
 
+		thisFetchedNoteIDList = append(thisFetchedNoteIDList, note.ID)
+
 		i += 1
 		log.Info().
+			Str("id", note.ID).
 			Str("text", note.Text).
 			Str("name", note.Name).
 			Int("count", i).
-			Bool("retweeted not empty ?", note.RetweetedStatus != nil).
-			Bool("quoted not empty ?", note.QuotedStatus != nil).
-			Bool("in_reply_to not empty ?", note.InReplyToStatus != nil).
+			Bool("has retweeted ?", note.RetweetedStatus != nil).
+			Bool("has quoted ?", note.QuotedStatus != nil).
+			Bool("has in_reply_to ?", note.InReplyToStatus != nil).
 			Int("thread len", len(note.Thread)).
 			Time("post at", note.TimeParsed).
-			Msg("new twitter from channel")
+			Msg("[new twitter]")
 
 		noteCreator := dbClient.TwitterNote.Create().
 			SetID(note.ID).
+			SetFetchedAt(fetchedTime).
 			SetRawYaml(string(rawYamlStr)).
 			SetUserID(note.UserID).
 			SetUserName(note.Username).
@@ -323,6 +331,10 @@ func FetchTwitterToLocal(dbClient *core.Client,
 
 		err = noteCreator.OnConflictColumns(twitternote.FieldID).
 			UpdateNewValues().
+			Update(func(upsert *core.TwitterNoteUpsert) {
+				//upsert.ClearFetchedAt()
+				upsert.SetIgnore(twitternote.FieldFetchedAt)
+			}).
 			Exec(ctx)
 		if err != nil {
 			return err
@@ -333,5 +345,17 @@ func FetchTwitterToLocal(dbClient *core.Client,
 		sleepTime := rand.Intn(maxSleep-minSleep+1) + minSleep
 		time.Sleep(time.Millisecond * time.Duration(sleepTime))
 	}
+
+	newCount, err := dbClient.TwitterNote.Query().
+		Where(twitternote.IDIn(thisFetchedNoteIDList...),
+			twitternote.FetchedAtEQ(fetchedTime)).
+		Count(context.Background())
+	if err != nil {
+		return err
+	}
+	log.Info().
+		Int("new note count", newCount).
+		Msg("fetch status")
+
 	return nil
 }

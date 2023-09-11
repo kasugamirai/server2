@@ -12,14 +12,17 @@ var InitCmd = &cli.Command{
 	Aliases: []string{"i"},
 	Usage:   "update db schema",
 	Action: func(ctx *cli.Context) error {
-		client, err := core.Open("sqlite3", "file:data.db?_fk=true")
+		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
 		if err != nil {
 			return err
 		}
+		dbClient = dbClient.Debug()
+
 		defer func(client *core.Client) {
 			_ = client.Close()
-		}(client)
-		if err := client.Schema.Create(context.Background()); err != nil {
+		}(dbClient)
+
+		if err := dbClient.Schema.Create(context.Background()); err != nil {
 			log.Err(err).Msg("migrate db failed")
 		} else {
 			log.Info().Msg("migrate db ok")

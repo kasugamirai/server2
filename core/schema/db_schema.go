@@ -44,8 +44,11 @@ type VerifiedUser struct{ ent.Schema }
 type TwitterProfile struct{ ent.Schema }
 type TwitterNote struct{ ent.Schema }
 
-// 存储profile获取历史等, 可以用来追踪随时间变化的关注者数量, 历史签名, 历史头像等信息, 也算是可能重复获取的profile没有浪费
+// TwitterFetchHistory 存储profile获取历史等,
+// 可以用来追踪随时间变化的关注者数量, 历史签名, 历史头像等信息, 也算是可能重复获取的profile没有浪费
 type TwitterFetchHistory struct{ ent.Schema }
+
+type TwitterNotesFetchHistory struct{ ent.Schema }
 
 func (VerifiedUser) Fields() []ent.Field {
 	return []ent.Field{
@@ -348,7 +351,10 @@ func (TwitterNote) Fields() []ent.Field {
 
 		field.String("event").Optional().Comment("nostr event"),
 		field.String("event_id").Optional().Comment("event id"),
+		field.String("publish_status").Optional().Comment("发布结果: relay: status map"),
 		field.Time("published_at").Optional().Comment("成功发布时间"),
+
+		field.Time("fetched_at").Optional().Comment("note 初次获取时间,重复获取时此字段不更新"),
 	}
 }
 
@@ -359,5 +365,17 @@ func (TwitterFetchHistory) Fields() []ent.Field {
 		field.String("fetch_type").Comment("profile twitter ..."),
 		field.Time("fetch_at").Default(time.Now),
 		field.String("content").Comment("fetch result in yaml format"),
+	}
+}
+
+func (TwitterNotesFetchHistory) Fields() []ent.Field {
+	return []ent.Field{
+		field.Int64("id").Comment("auto inc id"),
+		field.String("user_id").Comment("twitter user name"),
+		field.String("username").Optional().Comment("twitter user name. 冗余字段,只是为了方便没有工具时查看, 减少join 操作."),
+		field.String("name").Optional().Comment("twitter user name. 冗余字段,只是为了方便没有工具时查看, 减少join 操作."),
+		field.Time("fetched_at").Comment("fetched time"),
+		field.Int("fetch_count").Comment("fetched count"),
+		field.Int("new_count").Comment("new count"),
 	}
 }

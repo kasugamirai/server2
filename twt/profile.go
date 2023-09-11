@@ -3,6 +3,7 @@ package twt
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"freefrom.space/nobot/core"
 	"freefrom.space/nobot/core/twitterprofile"
 	"github.com/nbd-wtf/go-nostr"
@@ -26,7 +27,7 @@ var UpsertProfileCmd = &cli.Command{
 	},
 	Action: func(cliCtx *cli.Context) error {
 		// open db
-		dbClient, err := core.Open("sqlite3", "file:data.db?_fk=true")
+		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
 		if err != nil {
 			return err
 		}
@@ -70,7 +71,7 @@ update-profile: update current profile and publish to relays
 	},
 	Action: func(cliCtx *cli.Context) error {
 		// open db
-		dbClient, err := core.Open("sqlite3", "file:data.db?_fk=true")
+		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
 		if err != nil {
 			return err
 		}
@@ -124,17 +125,19 @@ update-profile: update current profile and publish to relays
 					Content:   string(metadataJsonStr),
 				}
 				_ = metaEvent.Sign(profile.PrivateKeyHex)
+
 				relayPool := nostr.NewSimplePool(context.Background())
 				status, err := PublishSignedEventToRelay(context.Background(),
-					relayPool, "wss://dev.freerelay.xyz", metaEvent)
+					relayPool, BirdMirrorTargetRelay, metaEvent)
 				if err != nil {
-					return err
+					log.Err(err).Msg("update profile failed")
+				} else {
+					log.Info().
+						Bool("publish at lease one", status).
+						Str("event", metaEvent.String()).
+						Msg("update profile to relay ok")
 				}
-				log.Info().
-					Str("status", status.String()).
-					Str("event", metaEvent.String()).
-					Msg("update profile to relay ok")
-
+				CloseRelayPool(relayPool)
 			}
 		case "create-nostr":
 			log.Info().Msg("create nostr keys for twitter profiles")
@@ -179,18 +182,51 @@ type RelayStatus struct {
 	Status   string
 }
 
+var (
+	ErrorTargetRelayListEmpty = errors.New("target relay list empty")
+)
+
+// PublishSignedEventToRelay 参数错误返回error, 所有relay全部发送失败返回false, 至少有一个发布成功就返回true
 func PublishSignedEventToRelay(ctx context.Context,
-	rp *nostr.SimplePool,
-	relayURL string, event *nostr.Event,
-) (nostr.Status, error) {
-	relay, err := rp.EnsureRelay(relayURL)
-	if err != nil {
-		return nostr.PublishStatusFailed, err
+	relayPool *nostr.SimplePool,
+	relayURLList []string, event *nostr.Event,
+) (bool, error) {
+	total := len(relayURLList)
+	if total == 0 {
+		return false, ErrorTargetRelayListEmpty
 	}
-	if status, err := relay.Publish(ctx, *event); err != nil {
-		return nostr.PublishStatusFailed, err
-	} else {
-		return status, nil
+	okCount := 0
+	failedCount := 0
+	for _, relayURL := range relayURLList {
+		relay, err := relayPool.EnsureRelay(relayURL)
+		if err != nil {
+			log.Err(err).
+				Str("relay", relayURL).
+				Msg("relay ensure connection failed")
+			failedCount += 1
+			continue
+		}
+		if status, err := relay.Publish(ctx, *event); err != nil {
+			log.Err(err).
+				Str("relay", relayURL).
+				Msg("relay publish failed")
+			failedCount += 1
+		} else {
+			if status == nostr.PublishStatusSent || status == nostr.PublishStatusSucceeded {
+				okCount += 1
+			} else {
+				failedCount += 1
+			}
+		}
+	}
+	return okCount > 0, nil
+}
+
+func CloseRelayPool(relayPool *nostr.SimplePool) {
+	for _, relay := range relayPool.Relays {
+		if relay.IsConnected() {
+			_ = relay.Close()
+		}
 	}
 }
 
@@ -222,7 +258,7 @@ var ProfileListCmd = &cli.Command{
 	},
 	Action: func(cliCtx *cli.Context) error {
 		// open db
-		dbClient, err := core.Open("sqlite3", "file:data.db?_fk=true")
+		dbClient, err := core.Open(sqliteDriver, sqliteDataSource)
 		if err != nil {
 			return err
 		}
