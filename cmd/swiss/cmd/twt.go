@@ -21,6 +21,7 @@ var Twt = &cli.Command{
 	Flags: []cli.Flag{
 		twt.DbFlag,
 		twt.VerboseFlag,
+		twt.RelayFlag,
 	},
 	Subcommands: []*cli.Command{
 		twt.InitCmd,

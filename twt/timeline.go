@@ -2,12 +2,14 @@ package twt
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"freefrom.space/nobot/core"
 	"freefrom.space/nobot/core/twitternote"
 	"freefrom.space/nobot/core/twitterprofile"
 	twitterscraper "github.com/n0madic/twitter-scraper"
 	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v2"
 	"gopkg.in/yaml.v3"
@@ -186,27 +188,23 @@ func SqliteDataSourceByFile(filename string) string {
 var SimplePublishCmd = &cli.Command{
 	Name:    "note-publish",
 	Aliases: []string{"np"},
-	Usage:   "publish all un published notes",
+	Usage:   "publish un published notes by username",
 	Flags: []cli.Flag{
 		&cli.IntFlag{
 			Name:    "count",
 			Aliases: []string{"c"},
-			Value:   3,
-			Usage:   "publish top n count",
-		},
-		&cli.BoolFlag{
-			Name:    "all",
-			Aliases: []string{"a"},
-			Usage:   "load all known profile",
+			Value:   0,
+			Usage:   "limit max publish count, <= 0 means no limit",
 		},
 		DbFlag,
 		RelayFlag,
+		UserNameListFlag,
 	},
 	Action: func(cliCtx *cli.Context) error {
-		showAll := cliCtx.Bool("all")
 		maxCount := cliCtx.Int("count")
 		relayList := cliCtx.StringSlice("relay")
 		dataFile := cliCtx.String("db")
+		userNameList := cliCtx.StringSlice("username")
 
 		// open db
 		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
@@ -218,25 +216,21 @@ var SimplePublishCmd = &cli.Command{
 		}(dbClient)
 		ctx := context.Background()
 
-		pq := dbClient.TwitterProfile.Query()
+		for _, username := range userNameList {
+			profile, err := dbClient.TwitterProfile.Query().
+				Where(twitterprofile.UserNameEQ(username)).
+				Only(ctx)
+			if err != nil {
+				continue
+			}
 
-		if !showAll {
-			pq.Where(twitterprofile.ActiveEQ(true),
-				twitterprofile.PublishNostrEQ(true),
-			)
-		}
-
-		profileList, err := pq.
-			All(ctx)
-		if err != nil {
-			return err
-		}
-
-		for _, profile := range profileList {
-			noteList, err := dbClient.TwitterNote.Query().
+			qn := dbClient.TwitterNote.Query().
 				Where(twitternote.UserIDEQ(profile.UserID),
-					twitternote.EventIDIsNil()).
-				Limit(maxCount).
+					twitternote.EventIDIsNil())
+			if maxCount > 0 {
+				qn.Limit(maxCount)
+			}
+			noteList, err := qn.
 				All(ctx)
 			if err != nil {
 				return err
@@ -245,29 +239,13 @@ var SimplePublishCmd = &cli.Command{
 			// one pool for one profile, or else there may be error from relay
 			relayPool := nostr.NewSimplePool(context.Background())
 			for _, note := range noteList {
-				content := note.Text
-				for _, photoURL := range note.PhotoUrls {
-					content += " " + photoURL
-				}
-
-				textEvent := &nostr.Event{
-					CreatedAt: nostr.Now(),
-					Kind:      nostr.KindTextNote,
-					Tags:      make(nostr.Tags, 0),
-					Content:   content,
-				}
-
-				_ = textEvent.Sign(profile.PrivateKeyHex)
-				log.Info().
-					Str("e", textEvent.String()).
-					Msg("event")
-
+				textEvent := NoteToEvent(note, profile)
 				publishOK, err := PublishSignedEventToRelay(context.Background(),
 					relayPool, relayList, textEvent)
 				if err != nil {
-					return err
+					continue
 				}
-
+				time.Sleep(time.Second * 3)
 				if publishOK {
 					_ = dbClient.TwitterNote.UpdateOne(note).
 						SetEventID(textEvent.ID).
@@ -285,7 +263,6 @@ var SimplePublishCmd = &cli.Command{
 			}
 
 			CloseRelayPool(relayPool)
-			time.Sleep(time.Second * 1)
 		}
 
 		return nil
@@ -300,17 +277,24 @@ var (
 		Usage:   "local sqlite database file",
 	}
 
+	RelayFlag = &cli.StringSliceFlag{
+		Name:    "relay",
+		Aliases: []string{"r"},
+		Value:   cli.NewStringSlice("wss://freerelay.xyz"),
+		Usage:   "target relay list, 可以重复设置. wss://freerelay.xyz",
+	}
+
 	VerboseFlag = &cli.BoolFlag{
 		Name:    "verbose",
 		Aliases: []string{"v"},
 		Value:   false,
 		Usage:   "show verbose log",
 	}
-	RelayFlag = &cli.StringSliceFlag{
-		Name:     "relay",
-		Aliases:  []string{"r"},
+	UserNameListFlag = &cli.StringSliceFlag{
+		Name:     "username",
+		Aliases:  []string{"u"},
 		Required: true,
-		Usage:    "target relay list, 可以重复设置. wss://freerelay.xyz",
+		Usage:    "twitter user name, 可以重复设置,一次处理多位用户的profile",
 	}
 )
 
@@ -321,20 +305,14 @@ var FetchPublishCmd = &cli.Command{
 执行间隔在上一层任务编排时指定参数.
 `,
 	Flags: []cli.Flag{
-		DbFlag,
 		&cli.IntFlag{
 			Name:    "count",
 			Aliases: []string{"c"},
-			Value:   3,
+			Value:   5,
 			Usage:   "fetch and save publish max n count",
 		},
 		RelayFlag,
-		&cli.StringSliceFlag{
-			Name:     "username",
-			Aliases:  []string{"u"},
-			Required: true,
-			Usage:    "twitter user name, 可以重复设置,一次处理多位用户的profile",
-		},
+		UserNameListFlag,
 		&cli.BoolFlag{
 			Name:    "migrate",
 			Aliases: []string{"m"},
@@ -343,18 +321,19 @@ var FetchPublishCmd = &cli.Command{
 		},
 	},
 	Action: func(cliCtx *cli.Context) error {
-		userNameList := cliCtx.StringSlice("username")
-		maxCount := cliCtx.Int("count")
 		verbose := cliCtx.Bool("verbose")
 		migrate := cliCtx.Bool("migrate")
 		relayList := cliCtx.StringSlice("relay")
+
+		userNameList := cliCtx.StringSlice("username")
+		maxCount := cliCtx.Int("count")
 		dataFile := cliCtx.String("db")
 
 		// open db
 		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
 		if err != nil {
 			log.Err(err).Msg("open data file failed")
-			return err
+			return cli.Exit(err, 1)
 		}
 		defer func(client *core.Client) {
 			_ = client.Close()
@@ -365,77 +344,184 @@ var FetchPublishCmd = &cli.Command{
 		if migrate {
 			if err := dbClient.Schema.Create(context.Background()); err != nil {
 				log.Err(err).Msg("migrate db failed")
+				return cli.Exit(err, 1)
 			} else {
 				log.Info().Msg("migrate db ok")
 			}
 		}
 		ctx := context.Background()
-		pq := dbClient.TwitterProfile.Query()
-
-		profileList, err := pq.
-			Where(twitterprofile.UserNameIn(userNameList...)).
-			All(ctx)
-		if err != nil {
-			return err
-		}
-
-		if len(profileList) < len(userNameList) {
-			log.Warn().Msg("not all username in args found in profile table")
-		}
 
 		// login twitter api
 		scraper, err := LoginWithPredefined()
 		if err != nil {
-			return err
+			return cli.Exit(err, 1)
 		}
-		for _, profile := range profileList {
-			log.Info().
-				Str("display name", profile.Name).
-				Str("user name", profile.UserName).
-				Int("profile note count", profile.TwitterCount).
-				Int("followers count", profile.FollowersCount).
-				Msg("publish to nostr")
+		log.Info().Msg("login twitter api ok")
 
-			noteList, err := FetchTwitterNotes(dbClient, scraper, profile, maxCount)
-			if err != nil {
-				return err
-			}
-			// one pool for one profile, or else there may be error from relay
-			relayPool := nostr.NewSimplePool(context.Background())
-			for _, note := range noteList {
-				textEvent := NoteToEvent(note, profile)
-				publishOK, err := PublishSignedEventToRelay(context.Background(),
-					relayPool, relayList, textEvent)
-				if err != nil {
-					log.Err(err).Msg("publish text note event failed")
-					continue
-				}
-				if publishOK {
-					// TODO 记录详细的发布结果
-					_ = dbClient.TwitterNote.UpdateOne(note).
-						SetEventID(textEvent.ID).
-						SetEvent(textEvent.String()).
-						SetPublishedAt(textEvent.CreatedAt.Time()).
-						Exec(context.Background())
-
-					log.Info().
-						Str("text", note.Text).
-						Bool("publishOK", publishOK).
-						Str("name", note.UserName).
-						Str("event id", textEvent.ID).
-						Msg("publish note to nostr ok")
+		for _, username := range userNameList {
+			profile, err := dbClient.TwitterProfile.Query().
+				Where(twitterprofile.UserNameEQ(username)).
+				Only(ctx)
+			if err == nil {
+				SyncTwitterNostr(dbClient, scraper, relayList, maxCount, profile)
+			} else if core.IsNotFound(err) {
+				// try fetch profile & create nostr keys & publish profile to relays
+				profile, err = ImportTwitterNostr(dbClient, scraper, relayList, username)
+				if err == nil {
+					SyncTwitterNostr(dbClient, scraper, relayList, maxCount, profile)
 				}
 			}
-			CloseRelayPool(relayPool)
-			time.Sleep(time.Second * 1)
 		}
-
 		return nil
 	},
 }
 
-func NoteToEvent(note *core.TwitterNote,
-	profile *core.TwitterProfile) *nostr.Event {
+func ImportTwitterNostr(dbClient *core.Client, scraper *twitterscraper.Scraper,
+	relayList []string, username string) (*core.TwitterProfile, error) {
+	profile, err := scraper.GetProfile(username)
+	if err != nil {
+		return nil, err
+	}
+	rawYamlStr, err := yaml.Marshal(profile)
+	if err != nil {
+		return nil, err
+	}
+
+	secKeyHex := nostr.GeneratePrivateKey()
+	secKeyNIP19, _ := nip19.EncodePrivateKey(secKeyHex)
+	pubKeyHex, _ := nostr.GetPublicKey(secKeyHex)
+	pubKeyNIP19, _ := nip19.EncodePublicKey(pubKeyHex)
+
+	ctx := context.Background()
+	profileCreator := dbClient.TwitterProfile.Create().
+		SetRawYaml(string(rawYamlStr)).
+		SetUserName(profile.Username).
+		SetName(profile.Name).
+		SetUserID(profile.UserID).
+		SetAvatar(profile.Avatar).
+		SetBanner(profile.Banner).
+		SetBiography(profile.Biography).
+		SetBirthday(profile.Birthday).
+		SetFollowersCount(profile.FollowersCount).
+		SetFollowingCount(profile.FollowingCount).
+		SetFriendsCount(profile.FriendsCount).
+		SetListedCount(profile.ListedCount).
+		SetLikesCount(profile.LikesCount).
+		SetTwitterCount(profile.TweetsCount).
+		SetNillableJoinedTime(profile.Joined).
+		SetLocation(profile.Location).
+		SetURL(profile.URL).
+		// nostr keys
+		SetNsecKey(secKeyNIP19).
+		SetNpubKey(pubKeyNIP19).
+		SetPrivateKeyHex(secKeyHex).
+		SetPublicKeyHex(pubKeyHex).
+		SetPublishNostr(true).
+		SetWebsite(profile.Website)
+
+	if len(profile.PinnedTweetIDs) > 0 {
+		profileCreator.SetPinnedNoteID(profile.PinnedTweetIDs[0])
+	}
+
+	dbProfile, err := profileCreator.Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	_ = dbClient.TwitterFetchHistory.Create().
+		SetFetchType("profile").
+		SetFetchAt(time.Now()).
+		SetContent(string(rawYamlStr)).
+		SetItemID(profile.UserID).
+		SetName(profile.Name).
+		Exec(ctx)
+
+	PublishProfile(dbProfile, relayList)
+
+	return dbProfile, nil
+}
+
+func PublishProfile(profile *core.TwitterProfile,
+	relayList []string) {
+	metadataJsonStr, _ := json.Marshal(Metadata{
+		Name:        profile.Name,
+		DisplayName: profile.Name,
+		UserName:    profile.UserName,
+		Website:     profile.Website,
+		Picture:     profile.Avatar,
+		Banner:      profile.Banner,
+		About:       profile.Biography,
+		NIP05:       "",
+		LUD16:       "",
+		Location:    profile.Location,
+		Src:         profile.URL,
+	})
+
+	metaEvent := &nostr.Event{
+		CreatedAt: nostr.Now(),
+		Kind:      nostr.KindSetMetadata,
+		Tags:      []nostr.Tag{},
+		Content:   string(metadataJsonStr),
+	}
+	_ = metaEvent.Sign(profile.PrivateKeyHex)
+
+	relayPool := nostr.NewSimplePool(context.Background())
+	status, err := PublishSignedEventToRelay(context.Background(), relayPool, relayList, metaEvent)
+	if err != nil {
+		log.Err(err).Msg("update profile failed")
+	} else {
+		log.Info().
+			Bool("publish at lease one ?", status).
+			Str("event", metaEvent.String()).
+			Msg("update profile to relay ok")
+	}
+	CloseRelayPool(relayPool)
+}
+
+func SyncTwitterNostr(dbClient *core.Client, scraper *twitterscraper.Scraper,
+	relayList []string, maxCount int, profile *core.TwitterProfile) {
+	log.Info().
+		Str("display name", profile.Name).
+		Str("user name", profile.UserName).
+		Int("profile note count", profile.TwitterCount).
+		Int("followers count", profile.FollowersCount).
+		Msg("publish to nostr")
+
+	noteList, err := FetchTwitterNotes(dbClient, scraper, profile, maxCount)
+	if err != nil {
+		log.Err(err).Msg("fetch twitter note failed")
+		return
+	}
+	// one pool for one profile, or else there may be error from relay
+	relayPool := nostr.NewSimplePool(context.Background())
+	for _, note := range noteList {
+		textEvent := NoteToEvent(note, profile)
+		publishOK, err := PublishSignedEventToRelay(context.Background(),
+			relayPool, relayList, textEvent)
+		if err != nil {
+			log.Err(err).Msg("publish text note event failed")
+			continue
+		}
+		if publishOK {
+			// TODO 记录详细的发布结果
+			_ = dbClient.TwitterNote.UpdateOne(note).
+				SetEventID(textEvent.ID).
+				SetEvent(textEvent.String()).
+				SetPublishedAt(textEvent.CreatedAt.Time()).
+				Exec(context.Background())
+
+			log.Info().
+				Str("text", note.Text).
+				Bool("publishOK", publishOK).
+				Str("name", note.UserName).
+				Str("event id", textEvent.ID).
+				Msg("publish note to nostr ok")
+		}
+	}
+	CloseRelayPool(relayPool)
+}
+
+func NoteToEvent(note *core.TwitterNote, profile *core.TwitterProfile) *nostr.Event {
 	content := note.Text
 	for _, photoURL := range note.PhotoUrls {
 		content += " " + photoURL
@@ -444,10 +530,16 @@ func NoteToEvent(note *core.TwitterNote,
 		content += " " + videoURL
 	}
 
+	var eventTags []nostr.Tag
+	for _, tag := range note.HashTags {
+		eventTags = append(eventTags, nostr.Tag{"t", tag})
+	}
+
 	textEvent := &nostr.Event{
-		CreatedAt: nostr.Now(),
+		//CreatedAt: nostr.Now(),
+		CreatedAt: nostr.Timestamp(note.PostAt.Unix()),
 		Kind:      nostr.KindTextNote,
-		Tags:      make(nostr.Tags, 0),
+		Tags:      eventTags,
 		Content:   content,
 	}
 
@@ -460,18 +552,14 @@ func NoteToEvent(note *core.TwitterNote,
 	return textEvent
 }
 
-func FetchTwitterNotes(dbClient *core.Client,
-	scraper *twitterscraper.Scraper,
-	twtProfile *core.TwitterProfile,
-	maxTweets int) ([]*core.TwitterNote, error) {
+func FetchTwitterNotes(dbClient *core.Client, scraper *twitterscraper.Scraper,
+	twtProfile *core.TwitterProfile, maxTweets int) ([]*core.TwitterNote, error) {
 
 	ctx := context.Background()
 	fetchedCount := 0
 
 	fetchedTime := time.Now()
-
 	var thisFetchedNoteIDList []string
-
 	for note := range scraper.GetTweets(ctx, twtProfile.UserName, maxTweets) {
 		if note.Error != nil {
 			log.Err(note.Error).Msg("get tweets failed")
@@ -492,7 +580,7 @@ func FetchTwitterNotes(dbClient *core.Client,
 			Str("name", note.Name).
 			Int("count", fetchedCount).
 			Time("post at", note.TimeParsed).
-			Msg("[new twitter fetched]")
+			Msg("[twitter note fetched]")
 
 		noteCreator := dbClient.TwitterNote.Create().
 			SetID(note.ID).

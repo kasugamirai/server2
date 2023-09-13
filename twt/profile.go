@@ -128,14 +128,13 @@ update-profile: update current profile and publish to relays
 				metaEvent := &nostr.Event{
 					CreatedAt: nostr.Now(),
 					Kind:      nostr.KindSetMetadata,
-					Tags:      make(nostr.Tags, 0),
+					Tags:      []nostr.Tag{[]string{}},
 					Content:   string(metadataJsonStr),
 				}
 				_ = metaEvent.Sign(profile.PrivateKeyHex)
 
 				relayPool := nostr.NewSimplePool(context.Background())
-				status, err := PublishSignedEventToRelay(context.Background(),
-					relayPool, relayList, metaEvent)
+				status, err := PublishSignedEventToRelay(context.Background(), relayPool, relayList, metaEvent)
 				if err != nil {
 					log.Err(err).Msg("update profile failed")
 				} else {

@@ -57,6 +57,9 @@ nutsdb
 /rr
 /data/*.json
 
+/cookies.json
 *.db
+*.tmp
 
 /swiss
+
