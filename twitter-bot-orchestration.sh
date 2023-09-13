@@ -2,7 +2,7 @@
 
 for (( ; ; ))
 do
-  ./swiss twt fetch-publish -c 5 \
+  ./swiss twt fetch-publish -c 6 \
         -r wss://freerelay.xyz \
         -r wss://relay.damus.io \
         -r wss://relayable.org \
@@ -15,7 +15,9 @@ do
         -u wokanhaoni \
         -u yui8jer \
         -u coser57900470 \
-        -u coser_BOSS
+        -u coser_BOSS \
+        -u HuarenNews \
+        -u xinwendiaocha
 
   echo 'sleep for a while'
   # 60 seconds * 15 = 900
