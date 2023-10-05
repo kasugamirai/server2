@@ -94,10 +94,11 @@ func (f *FormatFS) WriteFile(name string, content []byte) (err error) {
 type OgenConfig struct {
 	TargetSrcDir string
 	TargetDefDir string
+	FileName     string
 }
 
 func (oc *OgenConfig) OpenAPIFilePath() string {
-	return filepath.Join(oc.TargetDefDir, "openapi.json")
+	return filepath.Join(oc.TargetDefDir, oc.FileName)
 }
 
 func (oc *OgenConfig) SrcDir() string {

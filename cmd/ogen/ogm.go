@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"freefrom.space/nobot/cmd/ogen/defs/room"
 	"os"
 	"time"
 
@@ -33,13 +34,22 @@ func main() {
 	var spec *ogen.Spec
 	var targetBaseDir string
 	var targetDefDir string
+	var targetDefFileName string
 
 	log.Info().Str("service", svc).Msg("begin generate code")
 	switch svc {
+	// Add case statements to generate code for different services
 	case "vp":
 		spec = vp.CreateSpec()
 		targetBaseDir = "./ogent/vp/"
 		targetDefDir = "./ogent/web/"
+		targetDefFileName = "openapi.json"
+
+	case "room":
+		spec = room.CreateSpec()
+		targetBaseDir = "./ogent/room/"
+		targetDefDir = "./ogent/web/"
+		targetDefFileName = "chat_openapi.json"
 	default:
 		log.Warn().Str("service", svc).Msg("unknown service")
 	}
@@ -47,6 +57,7 @@ func main() {
 	var oc = bs.OgenConfig{
 		TargetSrcDir: targetBaseDir,
 		TargetDefDir: targetDefDir,
+		FileName:     targetDefFileName,
 	}
 	bs.WriteSpec(oc.OpenAPIFilePath(), spec)
 
@@ -58,6 +69,9 @@ func main() {
 			log.Fatal().Err(err).Msg("generate ogen code failed")
 		}
 		log.Trace().Msg("generating ogen server side source code from spec")
+		if err := os.MkdirAll(oc.SrcDir(), 0755); err != nil {
+			log.Fatal().Err(err).Msg("mkdir failed")
+		}
 		err = generator.WriteSource(&bs.FormatFS{
 			Root:   oc.SrcDir(),
 			Format: false,

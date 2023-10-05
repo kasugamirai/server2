@@ -4,23 +4,30 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"freefrom.space/nobot/core"
-	"freefrom.space/nobot/core/twitternote"
-	"freefrom.space/nobot/core/twitterprofile"
+	"math/rand"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/go-co-op/gocron"
 	twitterscraper "github.com/n0madic/twitter-scraper"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip19"
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v2"
-	"gopkg.in/yaml.v3"
-	"math/rand"
-	"time"
+
+	"freefrom.space/nobot/core"
+	"freefrom.space/nobot/core/twitternote"
+	"freefrom.space/nobot/core/twitterprofile"
 )
 
 var TimeLineSimpleCmd = &cli.Command{
 	Name:    "note-simple",
 	Aliases: []string{"ns"},
-	Usage:   "fetch notes profiles by user id.",
+	Usage:   "fetch notes by user id.",
 	Flags: []cli.Flag{
 		&cli.StringSliceFlag{
 			Name:        "username",
@@ -29,23 +36,11 @@ var TimeLineSimpleCmd = &cli.Command{
 			DefaultText: "Chai20230817",
 			Usage:       "twitter user name, 可以重复设置,一次获取多位用户的profile",
 		},
-		&cli.StringSliceFlag{
-			Name:     "relay",
-			Aliases:  []string{"r"},
-			Required: true,
-			Usage:    "target relay list, 可以重复设置. wss://freerelay.xyz",
-		},
 		&cli.IntFlag{
 			Name:    "count",
 			Aliases: []string{"c"},
 			Value:   5,
 			Usage:   "max fetch count",
-		},
-		&cli.BoolFlag{
-			Name:    "verbose",
-			Aliases: []string{"v"},
-			Value:   false,
-			Usage:   "show verbose log",
 		},
 		DbFlag,
 	},
@@ -687,4 +682,85 @@ func FetchTwitterNotes(dbClient *core.Client, scraper *twitterscraper.Scraper,
 		log.Err(err).Msg("save notes fetch history failed")
 	}
 	return newNoteList, nil
+}
+
+var FinalTwtMirrorCmd = &cli.Command{
+	Name:    "twt-mirror",
+	Aliases: []string{"tm"},
+	Usage:   `twitter mirror daemon`,
+	Flags: []cli.Flag{
+		RelayFlag,
+		&cli.BoolFlag{
+			Name:    "migrate",
+			Aliases: []string{"m"},
+			Value:   false,
+			Usage:   "run db migrate on startup",
+		},
+	},
+	Action: func(cliCtx *cli.Context) error {
+		verbose := cliCtx.Bool("verbose")
+		migrate := cliCtx.Bool("migrate")
+		//relayList := cliCtx.StringSlice("relay")
+
+		dataFile := cliCtx.String("db")
+
+		// open db
+		dbClient, err := core.Open(sqliteDriver, SqliteDataSourceByFile(dataFile))
+		if err != nil {
+			log.Err(err).Msg("open data file failed")
+			return cli.Exit(err, 1)
+		}
+		defer func(client *core.Client) {
+			_ = client.Close()
+		}(dbClient)
+		if verbose {
+			dbClient = dbClient.Debug()
+		}
+		if migrate {
+			if err := dbClient.Schema.Create(context.Background()); err != nil {
+				log.Err(err).Msg("migrate db failed")
+				return cli.Exit(err, 1)
+			} else {
+				log.Info().Msg("migrate db ok")
+			}
+		}
+
+		// login twitter api
+		//scraper, err := LoginWithPredefined()
+		//if err != nil {
+		//	return cli.Exit(err, 1)
+		//}
+		//log.Info().Msg("login twitter api ok")
+		tokyo, err := time.LoadLocation("Asia/Tokyo")
+		if err != nil {
+			return cli.Exit(err, 1)
+		}
+		sched := gocron.NewScheduler(tokyo)
+		sched.SingletonModeAll()
+		log.Info().Msg("sched start")
+		go sched.StartBlocking()
+		job, err := sched.EveryRandom(3, 5).
+			Seconds().
+			Do(func() {
+				log.Info().Msg("in go routine")
+				time.Sleep(1)
+			})
+		if err != nil {
+			log.Err(err).Msg("queue fl")
+		}
+		log.Info().Interface("job", job).Msg("job status")
+
+		var gracefulShutdown = make(chan os.Signal, 1)
+		signal.Notify(gracefulShutdown, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+		log.Info().Msg("waiting for exit signal")
+		<-gracefulShutdown
+
+		log.Info().Msg("stop sched")
+		sched.StopBlockingChan()
+
+		log.Info().Msg("exiting main")
+		//ctx, cancel := context.WithCancel(context.Background())
+		//defer cancel()
+		return nil
+	},
 }

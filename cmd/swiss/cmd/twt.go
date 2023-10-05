@@ -21,7 +21,6 @@ var Twt = &cli.Command{
 	Flags: []cli.Flag{
 		twt.DbFlag,
 		twt.VerboseFlag,
-		twt.RelayFlag,
 	},
 	Subcommands: []*cli.Command{
 		twt.InitCmd,
@@ -32,6 +31,7 @@ var Twt = &cli.Command{
 		twt.TimeLineCheckNewCmd,
 		twt.SimplePublishCmd,
 		twt.FetchPublishCmd,
+		twt.FinalTwtMirrorCmd,
 		{
 			Name:    "dev",
 			Aliases: []string{"d"},

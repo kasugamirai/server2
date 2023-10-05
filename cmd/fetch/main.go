@@ -169,29 +169,32 @@ func fetchHistoryEvents(relayList []string, entClient *eve.Client) {
 }
 
 func FetchCurrentEvents(relayList []string, entClient *eve.Client) {
-	ts := time.Now().Add(-time.Minute * 1)
-	until := time.Now()
-	time.Sleep(time.Second * 3)
-	fetchEventByTimeSpan(relayList, entClient,
-		[]int{
-			nostr.KindSetMetadata,
-			nostr.KindTextNote,
-			nostr.KindRecommendServer,
-			nostr.KindContactList,
-			// // nostr.KindEncryptedDirectMessage,
-			// // nostr.KindDeletion,
-			nostr.KindRepost,
-			nostr.KindReaction,
-			1984,
-		},
-		ts, until)
+	ts := time.Now().Add(time.Minute * -1)
+	for {
+		until := time.Now()
+		time.Sleep(time.Second * 60)
+		fetchEventByTimeSpan(relayList, entClient,
+			[]int{
+				nostr.KindSetMetadata,
+				nostr.KindTextNote,
+				nostr.KindRecommendServer,
+				nostr.KindContactList,
+				// // nostr.KindEncryptedDirectMessage,
+				// // nostr.KindDeletion,
+				nostr.KindRepost,
+				nostr.KindReaction,
+				1984,
+			},
+			ts, until)
+		ts = until
+	}
 }
 
 func fetchEventByTimeSpan(relayList []string, entClient *eve.Client,
 	kinds []int, sinceTime time.Time, until time.Time,
 ) {
 	// ctx := context.Background()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second*50)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second*55)
 	defer cancel()
 
 	relayPool := nostr.NewSimplePool(ctx)
@@ -201,7 +204,7 @@ func fetchEventByTimeSpan(relayList []string, entClient *eve.Client,
 			Kinds: kinds,
 			Since: lo.ToPtr(nostr.Timestamp(sinceTime.Unix())),
 			Until: lo.ToPtr(nostr.Timestamp(until.Unix())),
-			Limit: 500,
+			Limit: 200,
 		},
 	}
 	log.Info().
@@ -225,6 +228,13 @@ func fetchEventByTimeSpan(relayList []string, entClient *eve.Client,
 			log.Err(err).Msg("save event to db failed")
 		} else {
 			saveOkCount += 1
+		}
+	}
+	for _, v := range relayPool.Relays {
+		if v.IsConnected() {
+			if err := v.Close(); err != nil {
+				log.Err(err).Msg("relay close error")
+			}
 		}
 	}
 	// log.Debug().Msg("for range sub many finished, query count again")

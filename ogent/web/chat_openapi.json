@@ -1,0 +1,109 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "FromFrom Chat API",
+    "description": "# AllThinker 视频聊天💬 服务端API\n\n视频聊天服务器状态查询接口",
+    "termsOfService": "https://freefrom.space",
+    "contact": {
+      "name": "dev",
+      "url": "https://freefrom.space",
+      "email": "david@freefrom.space"
+    },
+    "license": {
+      "name": "Proprietary License",
+      "url": "https://freefrom.space"
+    },
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8050/chat",
+      "description": "dev server"
+    },
+    {
+      "url": "https://devapi.freefrom.space/chat",
+      "description": "development server"
+    },
+    {
+      "url": "https://api.freefrom.space/chat",
+      "description": "production server"
+    }
+  ],
+  "paths": {
+    "/verified_users": {
+      "get": {
+        "tags": [
+          "verified user"
+        ],
+        "operationId": "getVerifiedUserList",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pubkey": {
+                        "description": "pubkey in hex string format",
+                        "type": "string",
+                        "maxLength": 64,
+                        "minLength": 64,
+                        "pattern": "[0-9a-fA-F]{64}",
+                        "example": "f0eab82c761167393a15e0a6194b0f1f278b175ed2ac642d7677e9a7b86773e6"
+                      },
+                      "kind": {
+                        "description": "pubkey verified type",
+                        "type": "string",
+                        "enum": [
+                          "blue",
+                          "purple"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "pubkey",
+                      "kind"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SecurityScheme": {
+        "type": "http",
+        "description": "simple jwt",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "basic": {
+        "type": "http",
+        "description": "http basic",
+        "scheme": "basic"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "verified user",
+      "description": "verified user crud"
+    },
+    {
+      "name": "verified info",
+      "description": "verified user type"
+    }
+  ]
+}

@@ -2,6 +2,8 @@ module freefrom.space/nobot
 
 go 1.21
 
+replace github.com/n0madic/twitter-scraper => ../nobot-express/twitter-scraper
+
 require (
 	entgo.io/ent v0.12.3
 	github.com/99designs/gqlgen v0.17.36
@@ -14,14 +16,16 @@ require (
 	github.com/go-chi/chi/v5 v5.0.10
 	github.com/go-chi/cors v1.2.1
 	github.com/go-chi/httplog v0.3.1
+	github.com/go-co-op/gocron v1.34.0
 	github.com/go-faster/errors v0.6.1
 	github.com/go-faster/jx v1.1.0
 	github.com/jackc/pgx/v5 v5.4.3
 	github.com/joeshaw/envdecode v0.0.0-20200121155833-099f1fc765bd
+	github.com/lxzan/gws v1.6.12
 	github.com/mattn/go-sqlite3 v1.14.17
 	github.com/mmcdole/gofeed v1.2.1
 	github.com/n0madic/twitter-scraper v0.0.0-20230711213008-94503a2bc36c
-	github.com/nbd-wtf/go-nostr v0.22.0
+	github.com/nbd-wtf/go-nostr v0.22.1
 	github.com/nutsdb/nutsdb v0.14.0
 	github.com/ogen-go/ogen v0.73.0
 	github.com/pkg/errors v0.9.1
@@ -87,6 +91,7 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20221227161230-091c0ba34f0a // indirect
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
+	github.com/klauspost/compress v1.16.5 // indirect
 	github.com/lucasb-eyer/go-colorful v1.2.0 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect
 	github.com/mattn/go-colorable v0.1.13 // indirect
@@ -115,6 +120,7 @@ require (
 	github.com/xujiajun/mmap-go v1.0.1 // indirect
 	github.com/xujiajun/utils v0.0.0-20220904132955-5f7c5b914235 // indirect
 	github.com/zclconf/go-cty v1.14.0 // indirect
+	go.uber.org/atomic v1.9.0 // indirect
 	go.uber.org/zap v1.25.0 // indirect
 	golang.org/x/crypto v0.13.0 // indirect
 	golang.org/x/exp v0.0.0-20230905200255-921286631fa9 // indirect

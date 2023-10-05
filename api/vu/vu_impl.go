@@ -22,13 +22,13 @@ type (
 		Verbose   bool
 		ApiPrefix string
 	}
-)
 
-type ApiHandler struct {
-	Config   Config
-	DbClient *core.Client
-	DB       *sql.DB
-}
+	ApiHandler struct {
+		Config   Config
+		DbClient *core.Client
+		DB       *sql.DB
+	}
+)
 
 func (p *ApiHandler) AddVerifiedInfo(ctx context.Context) (*ogent.AddVerifiedInfoOK, error) {
 	//TODO implement me
@@ -46,6 +46,7 @@ func (p *ApiHandler) RemoveVerifiedInfo(ctx context.Context) (*ogent.RemoveVerif
 }
 
 func (p *ApiHandler) GetVerifiedUserList(ctx context.Context) ([]ogent.GetVerifiedUserListOKItem, error) {
+	// TODO add a memory cache
 	dbList, err := p.DbClient.VerifiedUser.Query().All(ctx)
 	if err != nil {
 		return nil, err
@@ -101,13 +102,10 @@ func (p *ApiHandler) RemoveVerifiedUser(ctx context.Context, req []ogent.RemoveV
 	}, nil
 }
 
-type AppSecurityHandler struct {
-}
-
-type appCtxKey struct{}
-
-var (
-	ctxValueKey = &appCtxKey{}
+type (
+	AppSecurityHandler struct {
+	}
+	appCtxKey struct{}
 )
 
 func (p *AppSecurityHandler) HandleSecurityScheme(ctx context.Context,
@@ -115,5 +113,8 @@ func (p *AppSecurityHandler) HandleSecurityScheme(ctx context.Context,
 	return context.WithValue(ctx, ctxValueKey, ""), nil
 }
 
-var _ ogent.Handler = (*ApiHandler)(nil)
-var _ ogent.SecurityHandler = (*AppSecurityHandler)(nil)
+var (
+	ctxValueKey                       = &appCtxKey{}
+	_           ogent.Handler         = (*ApiHandler)(nil)
+	_           ogent.SecurityHandler = (*AppSecurityHandler)(nil)
+)

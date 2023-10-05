@@ -65,6 +65,7 @@ EOF
         action=$(gum choose \
             "entgo code gen eve" \
             "entgo code gen core" \
+            "entgo code gen room" \
             "GraphQL code gen" \
             "quit")
     else
@@ -76,6 +77,8 @@ EOF
         entgo_code_gen "core"
     elif [[ $action == "entgo code gen eve" ]]; then
         entgo_code_gen "eve"
+    elif [[ $action == "entgo code gen room" ]]; then
+        entgo_code_gen "room"
     elif [[ $action == "quit" ]]; then
         exit
     else

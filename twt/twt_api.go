@@ -123,6 +123,9 @@ func LoginWithPredefined() (*twitterscraper.Scraper, error) {
 
 	cookieFile := "cookies.json"
 	scraper := twitterscraper.New()
+	scraper.UpdateTransport(func(transport http.RoundTripper) http.RoundTripper {
+		return requests.Record(transport, "twt_rr")
+	})
 
 	f, err := os.Open(cookieFile)
 	if err != nil {

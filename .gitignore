@@ -45,6 +45,9 @@ __debug_bin
 /eve/*
 !/eve/schema
 
+/room/*
+!/room/schema
+
 /tmp
 
 nutsdb
@@ -55,6 +58,9 @@ nutsdb
 
 /scripts/*.json
 /rr
+/twt_rr
+/twt_rr/*.json
+
 /data/*.json
 
 /cookies.json
