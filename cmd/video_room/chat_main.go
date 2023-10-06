@@ -6,16 +6,14 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/urfave/cli/v2"
 
-	"freefrom.space/nobot/cmd/internal"
-	"freefrom.space/nobot/cmd/video_room/api"
+	"freefrom.space/nobot/cmd/video_room/chat"
 )
 
 func main() {
-	internal.ConfigZeroLog()
 	app := &cli.App{
 		Usage: "FreeFrom video chat room server",
 		Commands: []*cli.Command{
-			api.Api,
+			chat.ServiceCmd,
 		},
 	}
 	if err := app.Run(os.Args); err != nil {

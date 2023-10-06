@@ -1,9 +1,10 @@
-package api
+package chat
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"freefrom.space/nobot/cmd/internal"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,7 +16,6 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/go-chi/httplog"
-	"github.com/lxzan/gws"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
@@ -33,13 +33,13 @@ func CommonIndex() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		count += 1
 		w.WriteHeader(200)
-		_, _ = fmt.Fprintf(w, "ok. %d", count)
+		_, _ = fmt.Fprintf(w, "ok. %d\n", count)
 	}
 }
 
 var verboseCount int
 
-var Api = &cli.Command{
+var ServiceCmd = &cli.Command{
 	Name:  "api",
 	Usage: "starting a http API",
 	Flags: []cli.Flag{
@@ -100,10 +100,10 @@ var Api = &cli.Command{
 		},
 
 		&cli.StringFlag{
-			Name:        "mode",
-			DefaultText: "dev",
-			Category:    "misc",
-			Usage:       "app mode: dev/stg/prod",
+			Name:     "mode",
+			Category: "misc",
+			Usage:    "app mode: dev/stg/prod",
+			Value:    "dev",
 			Action: func(c *cli.Context, s string) error {
 				if lo.Contains([]string{"dev", "stg", "prod"}, s) {
 					return nil
@@ -113,6 +113,7 @@ var Api = &cli.Command{
 		},
 	},
 	Action: func(cliCtx *cli.Context) error {
+		internal.ConfigZeroLog()
 		config := Config{
 			AppMode:   cliCtx.String("mode"),
 			Verbose:   verboseCount > 0,
@@ -133,8 +134,9 @@ var Api = &cli.Command{
 		case 3:
 			logLevel = zerolog.TraceLevel
 		}
-		log.Logger = log.Level(logLevel)
 		config.LogLevel = logLevel
+
+		log.Logger = log.Level(logLevel)
 
 		entDrive, db := base.OpenEntClientWithPGX(config.DbURL)
 		entClient := room.NewClient(room.Driver(entDrive))
@@ -188,53 +190,36 @@ var Api = &cli.Command{
 			openAPIRouter.Use(middleware.PathRewrite("/"+config.ApiPrefix+"/", "/"))
 			openAPIRouter.Handle("/"+config.ApiPrefix+"/*", ogentServer)
 		})
-		rootRouter.Handle("/ws", http.HandlerFunc(ws2))
+		rootRouter.Handle("/ws", http.HandlerFunc(websocketHandler))
 		og.AddSwaggerUI(rootRouter)
 
+		var server *http.Server
 		listenAddr := fmt.Sprintf("0.0.0.0:%d", config.Port)
-		server := &http.Server{Addr: listenAddr, Handler: rootRouter}
-		sc := make(chan error)
+		server = &http.Server{Addr: listenAddr, Handler: rootRouter}
 		go func() {
 			log.Info().Str("Addr", listenAddr).Msg("Listen and Serve.")
-			sc <- server.ListenAndServe()
+			err := server.ListenAndServe()
+			if errors.Is(err, http.ErrServerClosed) {
+				log.Info().Msg("Server closed")
+			} else {
+				log.Info().Err(err).Msg("Server stopped ok")
+			}
 		}()
 
 		var gracefulShutdown = make(chan os.Signal, 1)
 		signal.Notify(gracefulShutdown, syscall.SIGQUIT, syscall.SIGINT, syscall.SIGTERM)
 
 		select {
-		case serverDone := <-sc:
-			log.Info().Err(serverDone).Msg("Server stopped.")
 		case quitting := <-gracefulShutdown:
 			log.Info().Str("received signal", quitting.String()).Msg("Shutdown server.")
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second*1)
 			defer cancel()
-			_ = server.Shutdown(shutdownCtx)
-			log.Info().Msg("Server shutdown ok.")
+			if err := server.Shutdown(shutdownCtx); err != nil {
+				log.Err(err).Msg("http server shutdown with error.")
+			} else {
+				log.Info().Msg("shutdown http server ok")
+			}
 		}
 		return nil
 	},
 }
-
-func ws2(writer http.ResponseWriter, request *http.Request) {
-	// 检查签名, 通过后完成upgrade
-
-	// 检查主叫是否已经创建过房间, 是否已经是被叫
-	// 检查被叫的状态是否ok, 全部ok之后,才能建立房间, 升级到ws协议
-	socket, err := upgrader.Upgrade(writer, request)
-	if err != nil {
-		return
-	}
-
-	go func() {
-		// Blocking prevents the context from being GC.
-		socket.ReadLoop()
-	}()
-}
-
-var (
-	upgrader = gws.NewUpgrader(&Handler{}, &gws.ServerOption{
-		ReadAsyncEnabled: true,
-		CompressEnabled:  true,
-	})
-)
