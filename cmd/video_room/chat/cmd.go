@@ -190,7 +190,7 @@ var ServiceCmd = &cli.Command{
 			openAPIRouter.Use(middleware.PathRewrite("/"+config.ApiPrefix+"/", "/"))
 			openAPIRouter.Handle("/"+config.ApiPrefix+"/*", ogentServer)
 		})
-		rootRouter.Handle("/ws", http.HandlerFunc(websocketHandler))
+		rootRouter.Handle("/ws", http.HandlerFunc(NewWebsocketHandler(entClient)))
 		og.AddSwaggerUI(rootRouter)
 
 		var server *http.Server

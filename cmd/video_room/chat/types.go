@@ -50,6 +50,10 @@ var (
 	conform     = modifiers.New()
 )
 
+const (
+	WsSessionKeyClientID = "WsSessionKeyClientID"
+)
+
 func decodeCreateRoomRequest(r *http.Request) (*CreateRoomRequest, error) {
 	req := &CreateRoomRequest{}
 	queryValues := r.URL.Query()
