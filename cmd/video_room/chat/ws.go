@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"encoding/json"
 	"freefrom.space/nobot/room"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
@@ -45,23 +46,42 @@ func NewWebsocketHandler(entClient *room.Client) func(http.ResponseWriter, *http
 
 func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 	return func(request *http.Request, session gws.SessionStorage) bool {
-		// 检查客户端请求参数, 和服务器端状态
-		createRoomReq, err := decodeCreateRoomRequest(request)
+		// 检查客户端请求参数是否合法, 其余的状态检查在连接建立后再检查, 这样可以简化(统一)处理,方便客户端获取错误返回值
+		connUser, err := decodeConnUser(request)
 		if err != nil {
+			log.Err(err).Msg("decode failed")
 			return false
 		}
-		if !createRoomReq.Verify() {
+		if !connUser.Verify() {
 			return false
 		}
-		// 检查主叫是否已经创建过房间, 是否已经是被叫
-		// 检查被叫的状态是否ok, 全部ok之后,才能建立房间, 升级到ws协议
 
-		session.Store(WsSessionKeyClientID, createRoomReq)
+		session.Store(WsSessionKeyClientID, connUser)
 		return true
 	}
 }
 
+func GetConnUser(ws *gws.Conn) *ConnUser {
+	crReq, exist := ws.Session().Load(WsSessionKeyClientID)
+	if exist {
+		return crReq.(*ConnUser)
+	} else {
+		return nil
+	}
+}
+
 func (h *Handler) OnOpen(ws *gws.Conn) {
+	// 确保一个用户只能有一个活跃的ws连接.
+	// 连接建立之后, 即使断开重连,其 房间状态也不会丢失
+	clientData := GetConnUser(ws)
+	if clientData == nil {
+		ws.WriteClose(1000, []byte("server state exception"))
+		return
+	}
+	if conn, ok := h.sessions.Load(clientData.Pubkey); ok {
+		conn.WriteClose(1000, []byte("close existing sock"))
+	}
+
 	// 设置 读写超时时间, ping + 等待间隔
 	_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
 	log.Info().
@@ -71,23 +91,53 @@ func (h *Handler) OnOpen(ws *gws.Conn) {
 		Msg("ws opened")
 }
 
+func (h *Handler) KickConn(socket *gws.Conn, reason string) {
+	log.Info().
+		Msg("kick client")
+	socket.WriteClose(1000, []byte(reason))
+}
+
 func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 	defer message.Close()
+
 	// simulate a simple ping msg
 	if b := message.Bytes(); len(b) == 4 && string(b) == "ping" {
 		h.OnPing(socket, nil)
 		return
 	}
 
-	log.Info().
-		Str("msg", string(message.Bytes())).
-		Msg("on msg")
+	var strList []string
+	if err := json.Unmarshal(message.Bytes(), &strList); err != nil {
+		h.KickConn(socket, "invalid request format")
+		return
+	}
+	if len(strList) != 2 {
+		h.KickConn(socket, "invalid request format")
+		return
+	}
 
-	err := socket.WriteMessage(message.Opcode, message.Bytes())
+	// 检查主叫是否已经创建过房间, 是否已经是被叫
+	// 检查被叫的状态是否ok, 全部ok之后,才能建立房间, 升级到ws协议
+
+	resp, err := h.HandlerRequest(socket, strList[0], strList[1])
+	if err != nil {
+		h.KickConn(socket, "handle request failed")
+		return
+	}
+
+	err = socket.WriteMessage(message.Opcode, []byte(resp))
 	if err != nil {
 		log.Err(err).Msg("on msg: write msg failed")
 	}
-	_ = socket.WritePing([]byte("test"))
+}
+
+func (h *Handler) HandlerRequest(socket *gws.Conn, cmd string, msg string) (string, error) {
+	log.Info().
+		Str("cmd", cmd).
+		Str("msg", msg).
+		Msg("on msg")
+
+	return "TODO", nil
 }
 
 func (h *Handler) OnClose(socket *gws.Conn, err error) {

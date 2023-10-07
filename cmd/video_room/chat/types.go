@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4/schnorr"
 	"net/http"
+	"time"
 
 	"github.com/go-playground/form/v4"
 	"github.com/go-playground/mold/v4/modifiers"
@@ -34,17 +35,33 @@ type (
 		ApiPrefix string
 	}
 
-	CreateRoomRequest struct {
-		Pubkey       string `validate:"required,hexadecimal,len=64" form:"pubkey"`
-		DisplayName  string `validate:"required" mod:"trim" form:"displayName"`
-		AvatarURL    string `validate:"required" form:"avatarURL"`
-		CalleePubKey string `validate:"required,hexadecimal,len=64" form:"calleePubKey"`
-		TimeStamp    int64  `validate:"required,gt=0" form:"timestamp"`
-		Sign         string `validate:"required,base64" form:"sign"`
+	ConnUser struct {
+		Pubkey      string `validate:"required,hexadecimal,len=64" form:"pubkey"`
+		DisplayName string `validate:"required" mod:"trim" form:"display_name"`
+		AvatarURL   string `validate:"required" form:"avatar_url"`
+		//PeerPubKey  string `validate:"required,hexadecimal,len=64" form:"peer_pubkey"`
+		TimeStamp int64  `validate:"required,gt=0" form:"timestamp"`
+		Sign      string `validate:"required,base64" form:"sign"`
+		//CallType    string `validate:"required,oneof=caller callee" form:"call_type"`
+	}
+
+	CreateChatReq struct {
+		PeerPubkey string    `json:"peer_pubkey"`
+		CreatedAt  time.Time `json:"created_at"`
+	}
+
+	CreateChatRes struct {
+		ChatID          string `json:"chat_id"`
+		AllThinkerToken string `json:"all_thinker_token"`
 	}
 )
 
 var (
+	CmdCreateChat = "CreateChat"
+	CmdAcceptChat = "AcceptChat"
+	CmdRejectChat = "RejectChat"
+	CmdCancelChat = "CancelChat"
+
 	formDecoder = form.NewDecoder()
 	validate    = validator.New()
 	conform     = modifiers.New()
@@ -54,8 +71,8 @@ const (
 	WsSessionKeyClientID = "WsSessionKeyClientID"
 )
 
-func decodeCreateRoomRequest(r *http.Request) (*CreateRoomRequest, error) {
-	req := &CreateRoomRequest{}
+func decodeConnUser(r *http.Request) (*ConnUser, error) {
+	req := &ConnUser{}
 	queryValues := r.URL.Query()
 
 	if err := formDecoder.Decode(req, queryValues); err != nil {
@@ -96,7 +113,7 @@ func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, err
 	return sig.Verify(h[:], pubkey), nil
 }
 
-func (req *CreateRoomRequest) Verify() bool {
+func (req *ConnUser) Verify() bool {
 	return true
 }
 

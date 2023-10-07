@@ -7,6 +7,7 @@ import (
 )
 
 type Room struct{ ent.Schema }
+type User struct{ ent.Schema }
 
 func (Room) Fields() []ent.Field {
 	return []ent.Field{
@@ -28,4 +29,20 @@ func (Room) Indexes() []ent.Index {
 		index.Fields("state"),
 		index.Fields("ended_at"),
 	}
+}
+
+func (User) Fields() []ent.Field {
+	// note: 当前只考虑单一服务器
+	return []ent.Field{
+		// required
+		field.Bytes("id").Comment("user pubkey"),
+		field.Enum("state").
+			Values("Online", "Offline").
+			Default("Offline").
+			Comment("ws连接状态"),
+	}
+}
+
+func (User) Indexes() []ent.Index {
+	return []ent.Index{}
 }
