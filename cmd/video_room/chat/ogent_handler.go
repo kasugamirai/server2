@@ -14,6 +14,14 @@ type OgentHandler struct {
 	DB       *sql.DB
 }
 
+func NewOgentHandler(config Config, c *room.Client, db *sql.DB) *OgentHandler {
+	return &OgentHandler{
+		Config:   config,
+		DbClient: c,
+		DB:       db,
+	}
+}
+
 func (o OgentHandler) GetVerifiedUserList(ctx context.Context) ([]ogent.GetVerifiedUserListOKItem, error) {
 	return []ogent.GetVerifiedUserListOKItem{}, nil
 }

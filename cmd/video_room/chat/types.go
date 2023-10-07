@@ -35,10 +35,10 @@ type (
 	}
 
 	CreateRoomRequest struct {
-		Pubkey       string `validate:"required,hexadecimal" form:"pubkey"`
+		Pubkey       string `validate:"required,hexadecimal,len=64" form:"pubkey"`
 		DisplayName  string `validate:"required" mod:"trim" form:"displayName"`
 		AvatarURL    string `validate:"required" form:"avatarURL"`
-		CalleePubKey string `validate:"required,hexadecimal" form:"calleePubKey"`
+		CalleePubKey string `validate:"required,hexadecimal,len=64" form:"calleePubKey"`
 		TimeStamp    int64  `validate:"required,gt=0" form:"timestamp"`
 		Sign         string `validate:"required,base64" form:"sign"`
 	}

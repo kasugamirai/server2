@@ -164,23 +164,18 @@ var ServiceCmd = &cli.Command{
 		if config.AppMode == "dev" {
 			entClient = entClient.Debug() // 开启 DB的调试模式
 		}
-		apiHandler := &OgentHandler{
-			Config:   config,
-			DbClient: entClient,
-			DB:       db,
-		}
+
+		apiHandler := NewOgentHandler(config, entClient, db)
 		ash := &AppSecurityHandler{}
 		ogentServer, err := ogent.NewServer(
-			apiHandler,
-			ash,
-			ogent.WithMaxMultipartMemory(32<<20), // 32 MB
+			apiHandler, ash, ogent.WithMaxMultipartMemory(32<<20), // 32 MB
 		)
 		if err != nil {
 			log.Fatal().Err(err).
 				Msg("New ogent server failed.")
 		}
 
-		logger := httplog.NewLogger("vu")
+		logger := httplog.NewLogger(config.ApiPrefix)
 
 		rootRouter := chi.NewRouter()
 		rootRouter.Use(cors.AllowAll().Handler)
