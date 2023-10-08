@@ -1,9 +1,6 @@
 const wsURL = new URL('ws://localhost:8050/ws')
 const sp = wsURL.searchParams
 sp.append('pubkey', '0176e20484e5b58e1d1108943d7f161a2f71b4abc1f4d60b721b6f15887cf524')
-sp.append('display_name', 'david')
-sp.append('avatar_url', 'https://nostr.how/images/nostrich-150.webp')
-
 sp.append('timestamp', '123')
 sp.append('sign', 'YWJjZGUK')
 
@@ -18,7 +15,12 @@ const wsc = new WebSocket(wsURL)
 wsc.addEventListener('open', ev => {
     console.log('wsc open ok:', ev.type)
 
-    wsc.send(wrapReq('CreateChat', {peer_pubkey:"b72fb8a3d67456a435ce55a4c5069100b445d761a6477f810d1502e03356403c", created_at: 123}))
+    wsc.send(wrapReq('CreateChat', {
+        peer_pubkey:"b72fb8a3d67456a435ce55a4c5069100b445d761a6477f810d1502e03356403c",
+        created_at: 123,
+        display_name: 'david',
+        avatar_url: 'https://nostr.how/images/nostrich-150.webp',
+    }))
 
     const tid = setInterval(() => {
         if (wsc.readyState === WebSocket.OPEN) {

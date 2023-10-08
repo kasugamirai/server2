@@ -34,39 +34,14 @@ type (
 	}
 
 	ConnUser struct {
-		Pubkey      string `validate:"required,hexadecimal,len=64" form:"pubkey"`
-		DisplayName string `validate:"required" mod:"trim" form:"display_name"`
-		AvatarURL   string `validate:"required" form:"avatar_url"`
-		//PeerPubKey  string `validate:"required,hexadecimal,len=64" form:"peer_pubkey"`
+		Pubkey    string `validate:"required,hexadecimal,len=64" form:"pubkey"`
 		TimeStamp int64  `validate:"required,gt=0" form:"timestamp"`
 		Sign      string `validate:"required,base64" form:"sign"`
+		PubkeyHex []byte `form:"-"`
+
+		//PeerPubKey  string `validate:"required,hexadecimal,len=64" form:"peer_pubkey"`
 		//CallType    string `validate:"required,oneof=caller callee" form:"call_type"`
 	}
-
-	CreateChatReq struct {
-		PeerPubkey string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
-		CreatedAt  int64  `json:"created_at" validate:"required,gt=0"`
-	}
-
-	CreateChatRes struct {
-		ChatID          string `json:"chat_id"`
-		AllThinkerToken string `json:"all_thinker_token"`
-	}
-
-	WsResponse struct {
-		Cmd       string `json:"cmd"`
-		Ok        bool   `json:"ok"`
-		Data      any    `json:"data"`
-		ErrorCode int32  `json:"error_code"`
-		ErrorMsg  string `json:"error_msg,omitempty"`
-	}
-)
-
-const (
-	CmdCreateChat = "CreateChat"
-	CmdAcceptChat = "AcceptChat"
-	CmdRejectChat = "RejectChat"
-	CmdCancelChat = "CancelChat"
 )
 
 var (
@@ -93,6 +68,7 @@ func decodeConnUser(r *http.Request) (*ConnUser, error) {
 		return nil, err
 	}
 
+	req.PubkeyHex, _ = hex.DecodeString(req.Pubkey)
 	return req, nil
 }
 
