@@ -18,7 +18,7 @@ const wsc = new WebSocket(wsURL)
 wsc.addEventListener('open', ev => {
     console.log('wsc open ok:', ev.type)
 
-    wsc.send(wrapReq('create_room', {abc:1, ok: true}))
+    wsc.send(wrapReq('CreateChat', {peer_pubkey:"b72fb8a3d67456a435ce55a4c5069100b445d761a6477f810d1502e03356403c", created_at: 123}))
 
     const tid = setInterval(() => {
         if (wsc.readyState === WebSocket.OPEN) {

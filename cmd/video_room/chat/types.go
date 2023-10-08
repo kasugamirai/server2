@@ -7,13 +7,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4/schnorr"
-	"net/http"
-	"time"
-
 	"github.com/go-playground/form/v4"
 	"github.com/go-playground/mold/v4/modifiers"
 	"github.com/go-playground/validator/v10"
 	"github.com/rs/zerolog"
+	"net/http"
 )
 
 type (
@@ -46,22 +44,32 @@ type (
 	}
 
 	CreateChatReq struct {
-		PeerPubkey string    `json:"peer_pubkey"`
-		CreatedAt  time.Time `json:"created_at"`
+		PeerPubkey string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
+		CreatedAt  int64  `json:"created_at" validate:"required,gt=0"`
 	}
 
 	CreateChatRes struct {
 		ChatID          string `json:"chat_id"`
 		AllThinkerToken string `json:"all_thinker_token"`
 	}
+
+	WsResponse struct {
+		Cmd       string `json:"cmd"`
+		Ok        bool   `json:"ok"`
+		Data      any    `json:"data"`
+		ErrorCode int32  `json:"error_code"`
+		ErrorMsg  string `json:"error_msg"`
+	}
 )
 
-var (
+const (
 	CmdCreateChat = "CreateChat"
 	CmdAcceptChat = "AcceptChat"
 	CmdRejectChat = "RejectChat"
 	CmdCancelChat = "CancelChat"
+)
 
+var (
 	formDecoder = form.NewDecoder()
 	validate    = validator.New()
 	conform     = modifiers.New()

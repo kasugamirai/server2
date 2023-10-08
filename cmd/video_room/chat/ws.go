@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"errors"
 	"freefrom.space/nobot/room"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
@@ -116,28 +117,75 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		return
 	}
 
-	// 检查主叫是否已经创建过房间, 是否已经是被叫
-	// 检查被叫的状态是否ok, 全部ok之后,才能建立房间, 升级到ws协议
-
-	resp, err := h.HandlerRequest(socket, strList[0], strList[1])
-	if err != nil {
-		h.KickConn(socket, "handle request failed")
-		return
-	}
-
-	err = socket.WriteMessage(message.Opcode, []byte(resp))
-	if err != nil {
-		log.Err(err).Msg("on msg: write msg failed")
+	resp, err := h.HandleRequest(socket, strList[0], strList[1])
+	if err == nil {
+		if err := socket.WriteMessage(message.Opcode, resp); err == nil {
+			log.Debug().
+				Str("cmd", strList[0]).
+				Msg("response cmd ok")
+		} else {
+			log.Err(err).Msg("on msg: write msg failed")
+		}
+	} else {
+		log.Err(err).Msg("handle request failed")
 	}
 }
 
-func (h *Handler) HandlerRequest(socket *gws.Conn, cmd string, msg string) (string, error) {
+var (
+	ErrBadRequestDecodeJson = errors.New("ws handle request: bad request decode json")
+	ErrBadRequestValidate   = errors.New("ws handle request: bad request validate request")
+	ErrHandleCmdFailed      = errors.New("ws handle request: handle cmd failed")
+	ErrResponseEncode       = errors.New("ws handle request: response encode failed")
+	ErrUnknownCmd           = errors.New("ws handle request: unknown cmd")
+)
+
+// 检查主叫是否已经创建过房间, 是否已经是被叫
+
+func (h *Handler) HandleRequest(socket *gws.Conn, cmd string, msg string) ([]byte, error) {
 	log.Info().
 		Str("cmd", cmd).
 		Str("msg", msg).
 		Msg("on msg")
 
-	return "TODO", nil
+	var wsResp = WsResponse{
+		Cmd: cmd,
+		Ok:  false,
+	}
+	switch cmd {
+	case CmdCreateChat:
+		var request CreateChatReq
+		if err := json.Unmarshal([]byte(msg), &request); err != nil {
+			if err := validate.Struct(&request); err != nil {
+				return nil, ErrBadRequestValidate
+			}
+			return nil, ErrBadRequestDecodeJson
+		}
+		if resp, err := h.HandleCreateChat(socket, &request); err == nil {
+			wsResp.Data = resp
+			wsResp.Ok = true
+		} else {
+			return nil, ErrHandleCmdFailed
+		}
+	case CmdAcceptChat:
+	case CmdRejectChat:
+	case CmdCancelChat:
+	default:
+		return nil, ErrUnknownCmd
+	}
+
+	resp, err := json.Marshal(wsResp)
+	if err != nil {
+		return nil, ErrResponseEncode
+	}
+	return resp, nil
+}
+
+func (h *Handler) HandleCreateChat(socket *gws.Conn, request *CreateChatReq) (*CreateChatRes, error) {
+	var res = &CreateChatRes{
+		ChatID:          "test",
+		AllThinkerToken: "abc",
+	}
+	return res, nil
 }
 
 func (h *Handler) OnClose(socket *gws.Conn, err error) {
