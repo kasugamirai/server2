@@ -1,8 +1,12 @@
 package chat
 
 import (
+	"encoding/base64"
+	"github.com/lestrrat-go/jwx/v2/jwa"
 	"github.com/lestrrat-go/jwx/v2/jwt"
+	"log"
 	"testing"
+	"time"
 )
 
 /*
@@ -41,6 +45,7 @@ return Jwts.builder().setSubject("meet.freefrom.club") // 视频服务域名（�
     }
 */
 
+/*
 func TestJwt(t *testing.T) {
 	token, err := jwt.NewBuilder().
 		Issuer("freefrom").
@@ -51,4 +56,49 @@ func TestJwt(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log(token)
+}
+*/
+
+func TestJwt(t *testing.T) {
+	// Define user map
+	user := map[string]interface{}{
+		"avatar":       "https://meet.freefrom.club/images/avatar.png",
+		"name":         "test",
+		"id":           "1224152344889458690",
+		"meetRoomRole": "1",
+	}
+
+	// Define context map
+	context := map[string]interface{}{
+		"user": user,
+	}
+
+	// Create a new JWT token object
+	token := jwt.New()
+	token.Set(jwt.IssuerKey, "freefrom")
+	token.Set(jwt.AudienceKey, "freefrom_meet")
+	token.Set(jwt.SubjectKey, "meet.freefrom.club")
+	token.Set(jwt.ExpirationKey, time.Now().Add(24*time.Hour))
+	token.Set("context", context)
+	token.Set("room", "36878662955")
+	token.Set("maxOccupants", 10)
+
+	// Decode the secret key from base64
+	decodedSecret := decodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
+
+	// Sign the token using HS256 and the decoded secret key
+	signedToken, err := jwt.Sign(token, jwt.WithKey(jwa.HS256, decodedSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Log(string(signedToken))
+}
+
+func decodeBase64(encodedString string) []byte {
+	decoded, err := base64.StdEncoding.DecodeString(encodedString)
+	if err != nil {
+		log.Fatalf("failed to decode base64 string: %s", err)
+	}
+	return decoded
 }
