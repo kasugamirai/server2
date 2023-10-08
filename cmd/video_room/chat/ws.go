@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"freefrom.space/nobot/room"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
@@ -58,6 +59,7 @@ func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 			return false
 		}
 		if !connUser.Verify() {
+			log.Err(fmt.Errorf("Failed to verify connection user")).Msg("Verification failed for pubkey: " + connUser.Pubkey)
 			return false
 		}
 
@@ -144,6 +146,10 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 }
 
 func (h *Handler) OnClose(socket *gws.Conn, err error) {
+	clientData := MustGetUserInfo(socket)
+	if clientData != nil {
+		h.sessions.Delete(clientData.Pubkey)
+	}
 	log.Info().
 		Str("reason", err.Error()).
 		Msg("ws on close")
@@ -151,10 +157,20 @@ func (h *Handler) OnClose(socket *gws.Conn, err error) {
 
 func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 	log.Info().Msg("on ping")
-	_ = socket.SetDeadline(time.Now().Add(PingInterval + PingWait))
-	_ = socket.WritePong([]byte("pong"))
+
+	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
+		log.Err(err).Msg("Failed to set connection deadline")
+	}
+	// Send a Pong response.
+	if err := socket.WritePong([]byte("pong")); err != nil {
+		log.Err(err).Msg("Failed to send pong response")
+	}
 }
 
 func (h *Handler) OnPong(socket *gws.Conn, payload []byte) {
 	log.Info().Msg("on pong")
+	// Reset the connection deadline.
+	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
+		log.Err(err).Msg("Failed to set connection deadline")
+	}
 }
