@@ -58,7 +58,7 @@ type (
 		Ok        bool   `json:"ok"`
 		Data      any    `json:"data"`
 		ErrorCode int32  `json:"error_code"`
-		ErrorMsg  string `json:"error_msg"`
+		ErrorMsg  string `json:"error_msg,omitempty"`
 	}
 )
 

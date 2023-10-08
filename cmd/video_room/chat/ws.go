@@ -128,6 +128,14 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		}
 	} else {
 		log.Err(err).Msg("handle request failed")
+
+		var wsResp = WsResponse{
+			Cmd:      strList[0],
+			Ok:       false,
+			ErrorMsg: err.Error(),
+		}
+		errResp, _ := json.Marshal(wsResp)
+		_ = socket.WriteMessage(message.Opcode, errResp)
 	}
 }
 
@@ -155,10 +163,10 @@ func (h *Handler) HandleRequest(socket *gws.Conn, cmd string, msg string) ([]byt
 	case CmdCreateChat:
 		var request CreateChatReq
 		if err := json.Unmarshal([]byte(msg), &request); err != nil {
-			if err := validate.Struct(&request); err != nil {
-				return nil, ErrBadRequestValidate
-			}
 			return nil, ErrBadRequestDecodeJson
+		}
+		if err := validate.Struct(&request); err != nil {
+			return nil, ErrBadRequestValidate
 		}
 		if resp, err := h.HandleCreateChat(socket, &request); err == nil {
 			wsResp.Data = resp
