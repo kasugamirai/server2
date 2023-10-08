@@ -2,7 +2,8 @@ package chat
 
 import (
 	"encoding/base64"
-	"github.com/lestrrat-go/jwx/v2/jwa"
+	"github.com/lestrrat-go/jwx/jwa"
+	"log"
 	"testing"
 	"time"
 
@@ -62,15 +63,18 @@ func TestJwt(t *testing.T) {
 	// Create a new JWT token object
 	token := jwt.New()
 	token.Set(jwt.IssuerKey, "freefrom")
-	token.Set(jwt.AudienceKey, []string{"freefrom_meet"})
+	token.Set(jwt.AudienceKey, "freefrom_meet")
 	token.Set(jwt.SubjectKey, "meet.freefrom.club")
 	token.Set(jwt.ExpirationKey, time.Now().Add(24*time.Hour))
 	token.Set("context", context)
 	token.Set("room", "36878662955")
 	token.Set("maxOccupants", 10)
 
-	// Sign and generate the token string
-	signedToken, err := jwt.Sign(token, jwt.WithKey(jwa.A128CBC_HS256, decodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")))
+	// Decode the secret key from base64
+	decodedSecret := decodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
+
+	// Sign the token using HS256 and the decoded secret key
+	signedToken, err := jwt.Sign(token, jwt.WithKey(jwa.HS256, decodedSecret))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +85,7 @@ func TestJwt(t *testing.T) {
 func decodeBase64(encodedString string) []byte {
 	decoded, err := base64.StdEncoding.DecodeString(encodedString)
 	if err != nil {
-		panic("failed to decode base64 string")
+		log.Fatalf("failed to decode base64 string: %s", err)
 	}
 	return decoded
 }
