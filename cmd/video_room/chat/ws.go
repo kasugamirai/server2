@@ -1,7 +1,9 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"freefrom.space/nobot/room"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
@@ -11,8 +13,12 @@ import (
 
 type (
 	Handler struct {
-		sessions  *gws.ConcurrentMap[string, *gws.Conn]
-		entClient *room.Client
+		// 本服务器当前连接的 conn, key是用户公钥, hex格式
+		sessions *gws.ConcurrentMap[string, *gws.Conn]
+
+		// 房间状态 当前只在db中维护更新
+		//activeRooms *gws.ConcurrentMap[string, Room]
+		DbClient *room.Client
 	}
 )
 
@@ -23,8 +29,8 @@ const (
 
 func NewWebsocketHandler(entClient *room.Client) func(http.ResponseWriter, *http.Request) {
 	handler := &Handler{
-		sessions:  gws.NewConcurrentMap[string, *gws.Conn](16),
-		entClient: entClient,
+		sessions: gws.NewConcurrentMap[string, *gws.Conn](16),
+		DbClient: entClient,
 	}
 	wsUpgrader := gws.NewUpgrader(handler, &gws.ServerOption{
 		ReadAsyncEnabled: true,
@@ -53,6 +59,7 @@ func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 			return false
 		}
 		if !connUser.Verify() {
+			log.Err(fmt.Errorf("Failed to verify connection user")).Msg("Verification failed for pubkey: " + connUser.Pubkey)
 			return false
 		}
 
@@ -61,7 +68,7 @@ func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 	}
 }
 
-func GetConnUser(ws *gws.Conn) *ConnUser {
+func MustGetUserInfo(ws *gws.Conn) *ConnUser {
 	crReq, exist := ws.Session().Load(WsSessionKeyClientID)
 	if exist {
 		return crReq.(*ConnUser)
@@ -73,7 +80,7 @@ func GetConnUser(ws *gws.Conn) *ConnUser {
 func (h *Handler) OnOpen(ws *gws.Conn) {
 	// 确保一个用户只能有一个活跃的ws连接.
 	// 连接建立之后, 即使断开重连,其 房间状态也不会丢失
-	clientData := GetConnUser(ws)
+	clientData := MustGetUserInfo(ws)
 	if clientData == nil {
 		ws.WriteClose(1000, []byte("server state exception"))
 		return
@@ -84,8 +91,6 @@ func (h *Handler) OnOpen(ws *gws.Conn) {
 
 	// 设置 读写超时时间, ping + 等待间隔
 	_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
-	log.Info().
-		Msgf("ws on open: %p", ws)
 	log.Info().
 		Interface("wsc", ws).
 		Msg("ws opened")
@@ -116,31 +121,35 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		return
 	}
 
-	// 检查主叫是否已经创建过房间, 是否已经是被叫
-	// 检查被叫的状态是否ok, 全部ok之后,才能建立房间, 升级到ws协议
+	// TODO handle timeout here
+	ctx := context.Background()
+	resp, err := HandleRequest(ctx, h, socket, strList[0], strList[1])
+	if err == nil {
+		if err := socket.WriteMessage(message.Opcode, resp); err == nil {
+			log.Debug().
+				Str("cmd", strList[0]).
+				Msg("response cmd ok")
+		} else {
+			log.Err(err).Msg("on msg: write msg failed")
+		}
+	} else {
+		log.Err(err).Msg("handle request failed")
 
-	resp, err := h.HandlerRequest(socket, strList[0], strList[1])
-	if err != nil {
-		h.KickConn(socket, "handle request failed")
-		return
+		var wsResp = WsResponse{
+			Cmd:      strList[0],
+			Ok:       false,
+			ErrorMsg: err.Error(),
+		}
+		errResp, _ := json.Marshal(wsResp)
+		_ = socket.WriteMessage(message.Opcode, errResp)
 	}
-
-	err = socket.WriteMessage(message.Opcode, []byte(resp))
-	if err != nil {
-		log.Err(err).Msg("on msg: write msg failed")
-	}
-}
-
-func (h *Handler) HandlerRequest(socket *gws.Conn, cmd string, msg string) (string, error) {
-	log.Info().
-		Str("cmd", cmd).
-		Str("msg", msg).
-		Msg("on msg")
-
-	return "TODO", nil
 }
 
 func (h *Handler) OnClose(socket *gws.Conn, err error) {
+	clientData := MustGetUserInfo(socket)
+	if clientData != nil {
+		h.sessions.Delete(clientData.Pubkey)
+	}
 	log.Info().
 		Str("reason", err.Error()).
 		Msg("ws on close")
@@ -148,10 +157,20 @@ func (h *Handler) OnClose(socket *gws.Conn, err error) {
 
 func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 	log.Info().Msg("on ping")
-	_ = socket.SetDeadline(time.Now().Add(PingInterval + PingWait))
-	_ = socket.WritePong([]byte("pong"))
+
+	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
+		log.Err(err).Msg("Failed to set connection deadline")
+	}
+	// Send a Pong response.
+	if err := socket.WritePong([]byte("pong")); err != nil {
+		log.Err(err).Msg("Failed to send pong response")
+	}
 }
 
 func (h *Handler) OnPong(socket *gws.Conn, payload []byte) {
 	log.Info().Msg("on pong")
+	// Reset the connection deadline.
+	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
+		log.Err(err).Msg("Failed to set connection deadline")
+	}
 }

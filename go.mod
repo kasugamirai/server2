@@ -2,7 +2,7 @@ module freefrom.space/nobot
 
 go 1.21
 
-replace github.com/n0madic/twitter-scraper => ../nobot-express/twitter-scraper
+//replace github.com/n0madic/twitter-scraper => ../nobot-express/twitter-scraper
 
 require (
 	entgo.io/ent v0.12.3

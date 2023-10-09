@@ -45,7 +45,12 @@ function graphql_code_gen() {
     gum spin --show-output --spinner dot --title "Generating GraphQL Code..." \
         -- go run github.com/99designs/gqlgen@v0.17.34 generate . &&
         echo "code gen ok" || echo 'code gen failed'
+}
 
+function ogen_ogm_code_gen() {
+    gum spin --show-output --spinner dot --title "Running ogen ogm for room..." \
+        -- go run cmd/ogen/ogm.go -s room &&
+        echo "ogen ogm code gen ok" || echo 'ogen ogm code gen failed'
 }
 
 function entgo_code_gen() {
@@ -67,23 +72,35 @@ EOF
             "entgo code gen core" \
             "entgo code gen room" \
             "GraphQL code gen" \
+            "Run ogen ogm for room" \
             "quit")
     else
         action="entgo code gen"
     fi
-    if [[ $action == "GraphQL code gen" ]]; then
-        graphql_code_gen
-    elif [[ $action == "entgo code gen core" ]]; then
-        entgo_code_gen "core"
-    elif [[ $action == "entgo code gen eve" ]]; then
-        entgo_code_gen "eve"
-    elif [[ $action == "entgo code gen room" ]]; then
-        entgo_code_gen "room"
-    elif [[ $action == "quit" ]]; then
-        exit
-    else
-        echo 'never here, please check source'
-    fi
+
+    case $action in
+        "GraphQL code gen")
+            graphql_code_gen
+            ;;
+        "entgo code gen core")
+            entgo_code_gen "core"
+            ;;
+        "entgo code gen eve")
+            entgo_code_gen "eve"
+            ;;
+        "entgo code gen room")
+            entgo_code_gen "room"
+            ;;
+        "Run ogen ogm for room")
+            ogen_ogm_code_gen
+            ;;
+        "quit")
+            exit
+            ;;
+        *)
+            echo 'never here, please check source'
+            ;;
+    esac
 }
 
 env_check

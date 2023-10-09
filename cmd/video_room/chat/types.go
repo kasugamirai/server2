@@ -7,13 +7,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4/schnorr"
-	"net/http"
-	"time"
-
 	"github.com/go-playground/form/v4"
 	"github.com/go-playground/mold/v4/modifiers"
 	"github.com/go-playground/validator/v10"
 	"github.com/rs/zerolog"
+	"net/http"
 )
 
 type (
@@ -36,32 +34,17 @@ type (
 	}
 
 	ConnUser struct {
-		Pubkey      string `validate:"required,hexadecimal,len=64" form:"pubkey"`
-		DisplayName string `validate:"required" mod:"trim" form:"display_name"`
-		AvatarURL   string `validate:"required" form:"avatar_url"`
-		//PeerPubKey  string `validate:"required,hexadecimal,len=64" form:"peer_pubkey"`
+		Pubkey    string `validate:"required,hexadecimal,len=64" form:"pubkey"`
 		TimeStamp int64  `validate:"required,gt=0" form:"timestamp"`
 		Sign      string `validate:"required,base64" form:"sign"`
+		PubkeyHex []byte `form:"-"`
+
+		//PeerPubKey  string `validate:"required,hexadecimal,len=64" form:"peer_pubkey"`
 		//CallType    string `validate:"required,oneof=caller callee" form:"call_type"`
-	}
-
-	CreateChatReq struct {
-		PeerPubkey string    `json:"peer_pubkey"`
-		CreatedAt  time.Time `json:"created_at"`
-	}
-
-	CreateChatRes struct {
-		ChatID          string `json:"chat_id"`
-		AllThinkerToken string `json:"all_thinker_token"`
 	}
 )
 
 var (
-	CmdCreateChat = "CreateChat"
-	CmdAcceptChat = "AcceptChat"
-	CmdRejectChat = "RejectChat"
-	CmdCancelChat = "CancelChat"
-
 	formDecoder = form.NewDecoder()
 	validate    = validator.New()
 	conform     = modifiers.New()
@@ -85,6 +68,7 @@ func decodeConnUser(r *http.Request) (*ConnUser, error) {
 		return nil, err
 	}
 
+	req.PubkeyHex, _ = hex.DecodeString(req.Pubkey)
 	return req, nil
 }
 
