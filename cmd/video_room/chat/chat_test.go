@@ -2,11 +2,12 @@ package chat
 
 import (
 	"encoding/base64"
-	"github.com/lestrrat-go/jwx/v2/jwa"
-	"github.com/lestrrat-go/jwx/v2/jwt"
 	"log"
 	"testing"
 	"time"
+
+	"github.com/lestrrat-go/jwx/v2/jwa"
+	"github.com/lestrrat-go/jwx/v2/jwt"
 )
 
 /*
@@ -45,23 +46,9 @@ return Jwts.builder().setSubject("meet.freefrom.club") // 视频服务域名（�
     }
 */
 
-/*
-func TestJwt(t *testing.T) {
-	token, err := jwt.NewBuilder().
-		Issuer("freefrom").
-		Audience([]string{"freefrom_meet"}).
-		Subject("meet.freefrom.club").
-		Build()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Log(token)
-}
-*/
-
 func TestJwt(t *testing.T) {
 	// Define user map
-	user := map[string]interface{}{
+	user := map[string]string{
 		"avatar":       "https://meet.freefrom.club/images/avatar.png",
 		"name":         "test",
 		"id":           "1224152344889458690",
@@ -69,29 +56,31 @@ func TestJwt(t *testing.T) {
 	}
 
 	// Define context map
-	context := map[string]interface{}{
-		"user": user,
-	}
+	context := map[string]any{"user": user}
 
 	// Create a new JWT token object
-	token := jwt.New()
-	token.Set(jwt.IssuerKey, "freefrom")
-	token.Set(jwt.AudienceKey, "freefrom_meet")
-	token.Set(jwt.SubjectKey, "meet.freefrom.club")
-	token.Set(jwt.ExpirationKey, time.Now().Add(24*time.Hour))
-	token.Set("context", context)
-	token.Set("room", "36878662955")
-	token.Set("maxOccupants", 10)
+	token2, err := jwt.NewBuilder().
+		Issuer("freefrom").
+		Audience([]string{"freefrom_meet"}).
+		Subject("meet.freefrom.club").
+		Expiration(time.Now().Add(24*time.Hour)).
+		Claim("context", context).
+		Claim("room", "36878662955").
+		Claim("maxOccupants", 10).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Decode the secret key from base64
 	decodedSecret := decodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
 
 	// Sign the token using HS256 and the decoded secret key
-	signedToken, err := jwt.Sign(token, jwt.WithKey(jwa.HS256, decodedSecret))
+	signKey := jwt.WithKey(jwa.HS256, decodedSecret)
+	signedToken, err := jwt.Sign(token2, signKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	t.Log(string(signedToken))
 }
 
