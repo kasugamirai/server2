@@ -45,8 +45,8 @@ __debug_bin
 /eve/*
 !/eve/schema
 
-/room/*
-!/room/schema
+/chat/*
+!/chat/schema
 
 /tmp
 

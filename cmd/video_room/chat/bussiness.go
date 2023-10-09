@@ -1,12 +1,14 @@
 package chat
 
 import (
-	"bytes"
 	"context"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"freefrom.space/nobot/room/room"
+	"freefrom.space/nobot/chat"
+	"freefrom.space/nobot/chat/room"
+	"github.com/lestrrat-go/jwx/v2/jwa"
+	"github.com/lestrrat-go/jwx/v2/jwt"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
 	"strconv"
@@ -21,6 +23,24 @@ var (
 	ErrUnknownCmd           = errors.New("ws handle request: unknown cmd")
 )
 
+func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
+	var wsResp = WsResponse{
+		Cmd:       cmd,
+		Ok:        true,
+		Data:      msgPayload,
+		ErrorCode: 0,
+		ErrorMsg:  "",
+	}
+	resp, err := json.Marshal(wsResp)
+	if err != nil {
+		return
+	}
+	err = sock.WriteMessage(gws.OpcodeText, resp)
+	if err != nil {
+		log.Err(err).Msg("write msg to client failed")
+	}
+}
+
 func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg string) ([]byte, error) {
 	log.Debug().
 		Str("cmd", cmd).
@@ -32,6 +52,7 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 		Cmd: cmd,
 		Ok:  false,
 	}
+	// TODO code gen
 	switch cmd {
 	case CmdCreateChat:
 		var request CreateChatReq
@@ -48,8 +69,50 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 			return nil, ErrHandleCmdFailed
 		}
 	case CmdAcceptChat:
+
+		var request AcceptChatReq
+		if err := json.Unmarshal([]byte(msg), &request); err != nil {
+			return nil, ErrBadRequestDecodeJson
+		}
+		if err := validate.Struct(&request); err != nil {
+			return nil, ErrBadRequestValidate
+		}
+		if resp, err := HandleAcceptChat(ctx, h, socket, clientData, &request); err == nil {
+			wsResp.Data = resp
+			wsResp.Ok = true
+		} else {
+			return nil, ErrHandleCmdFailed
+		}
 	case CmdRejectChat:
+
+		var request RejectChatReq
+		if err := json.Unmarshal([]byte(msg), &request); err != nil {
+			return nil, ErrBadRequestDecodeJson
+		}
+		if err := validate.Struct(&request); err != nil {
+			return nil, ErrBadRequestValidate
+		}
+		if resp, err := HandleRejectChat(ctx, h, socket, clientData, &request); err == nil {
+			wsResp.Data = resp
+			wsResp.Ok = true
+		} else {
+			return nil, ErrHandleCmdFailed
+		}
 	case CmdCancelChat:
+		var request CancelChatReq
+		if err := json.Unmarshal([]byte(msg), &request); err != nil {
+			return nil, ErrBadRequestDecodeJson
+		}
+		if err := validate.Struct(&request); err != nil {
+			return nil, ErrBadRequestValidate
+		}
+		if resp, err := HandleCancelChat(ctx, h, socket, clientData, &request); err == nil {
+			wsResp.Data = resp
+			wsResp.Ok = true
+		} else {
+			return nil, ErrHandleCmdFailed
+		}
+
 	default:
 		return nil, ErrUnknownCmd
 	}
@@ -66,6 +129,11 @@ const (
 	CmdAcceptChat = "AcceptChat"
 	CmdRejectChat = "RejectChat"
 	CmdCancelChat = "CancelChat"
+
+	// 通知类消息,服务器主动发给客户端
+	// 主叫取消通话后, 服务器通知 被叫的命令
+
+	NotifyCancelChat = "NotifyCancelChat"
 )
 
 type (
@@ -91,8 +159,33 @@ type (
 	}
 
 	CreateChatRes struct {
-		ChatID          string `json:"chat_id"`
-		AllThinkerToken string `json:"all_thinker_token"`
+		ChatID           string    `json:"chat_id"`
+		TokenExpiredTime time.Time `json:"token_expired_time"`
+		AllThinkerToken  string    `json:"all_thinker_token"`
+	}
+
+	AcceptChatReq struct {
+	}
+	AcceptChatRes struct {
+	}
+	RejectChatReq struct {
+	}
+	RejectChatRes struct {
+	}
+
+	CancelChatReq struct {
+		ChatID string `json:"chat_id" validate:"required,number"`
+		Reason string `json:"reason"`
+	}
+
+	CancelChatRes struct {
+		Ok     bool   `json:"ok"`
+		Reason string `json:"reason"`
+	}
+
+	CancelChatNotify struct {
+		ChatID string `json:"chat_id"`
+		Reason string `json:"reason"`
 	}
 )
 
@@ -100,13 +193,12 @@ type (
 
 func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
 	request *CreateChatReq) (*CreateChatRes, error) {
-	peerPubkeyHex, _ := hex.DecodeString(request.PeerPubkey)
 
 	activeRoomList, err := h.DbClient.Room.Query().
 		Where(
 			room.Or(
-				room.CalleeIn(clientData.PubkeyHex, peerPubkeyHex),
-				room.CallerIn(clientData.PubkeyHex, peerPubkeyHex),
+				room.CalleeIn(clientData.Pubkey, request.PeerPubkey),
+				room.CallerIn(clientData.Pubkey, request.PeerPubkey),
 			),
 			room.EndedAtIsNil(),
 			room.StateIn(room.StateCreated, room.StateStarted),
@@ -119,16 +211,16 @@ func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	for _, activeRoom := range activeRoomList {
 		if activeRoom.State == room.StateCreated {
 			// 房间创建
-			if bytes.Equal(activeRoom.Caller, clientData.PubkeyHex) {
+			if activeRoom.Caller == clientData.Pubkey {
 				// 断线重连
-			} else if bytes.Equal(activeRoom.Callee, clientData.PubkeyHex) {
+			} else if activeRoom.Callee == clientData.Pubkey {
 				// 已经以被叫身份加入房间,必须先结束之前的,才能创建新的
 			}
 		} else if activeRoom.State == room.StateStarted {
 			// 房间已经开始
-			if bytes.Equal(activeRoom.Caller, clientData.PubkeyHex) {
+			if activeRoom.Caller == clientData.Pubkey {
 				// 断线重连
-			} else if bytes.Equal(activeRoom.Callee, clientData.PubkeyHex) {
+			} else if activeRoom.Callee == clientData.Pubkey {
 				// 已经以被叫身份加入房间,必须先结束之前的,才能创建新的
 			}
 		}
@@ -137,8 +229,8 @@ func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	// 常规流程
 	createdTime := time.Now()
 	newRoom, err := h.DbClient.Room.Create().
-		SetCaller(clientData.PubkeyHex).
-		SetCallee(peerPubkeyHex).
+		SetCaller(clientData.Pubkey).
+		SetCallee(request.PeerPubkey).
 		SetState(room.StateCreated).
 		SetCreatedAt(createdTime).
 		SetNillableEndedAt(nil).
@@ -147,10 +239,119 @@ func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 		return nil, err
 	}
 
+	roomID := strconv.FormatInt(newRoom.ID, 10)
+	// 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
+	expireTime := time.Now().Add(3 * time.Minute)
+	userToken, err := BuildAllThinkerToken(roomID, clientData, request, expireTime)
+	if err != nil {
+		return nil, err
+	}
+
 	var res = &CreateChatRes{
-		ChatID:          strconv.FormatInt(newRoom.ID, 10),
-		AllThinkerToken: "abc",
+		ChatID:           roomID,
+		AllThinkerToken:  userToken,
+		TokenExpiredTime: expireTime,
 	}
 
 	return res, nil
+}
+
+func BuildAllThinkerToken(roomID string, connUser *ConnUser, req *CreateChatReq,
+	expireTime time.Time) (string, error) {
+	// Define user map
+	user := map[string]string{
+		"avatar":       req.AvatarURL,
+		"name":         req.DisplayName,
+		"id":           connUser.Pubkey, // 用户ID，即用户唯一标志符，可自定义
+		"meetRoomRole": "1",             // 用户角色：1主持人 2成员，可自定义
+	}
+
+	// Create a new JWT token object
+	token, err := jwt.NewBuilder().
+		Issuer("freefrom").
+		Audience([]string{"freefrom_meet"}).
+		Subject("meet.freefrom.club").
+		Expiration(expireTime).
+		Claim("context", map[string]any{"user": user}).
+		Claim("room", roomID).
+		Claim("maxOccupants", 2). // 最大限制人数，可自定义
+		Build()
+	if err != nil {
+		return "", err
+	}
+
+	// Sign the token using HS256 and the decoded secret key
+	signedToken, err := jwt.Sign(token, signKey)
+	if err != nil {
+		return "", err
+	}
+	return string(signedToken), nil
+}
+
+func HandleCancelChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+	request *CancelChatReq) (*CancelChatRes, error) {
+	res := &CancelChatRes{
+		Ok: false,
+	}
+
+	chatID, _ := strconv.Atoi(request.ChatID)
+
+	targetRoom, err := h.DbClient.Room.Query().Where(room.IDEQ(int64(chatID))).First(ctx)
+	if chat.IsNotFound(err) {
+		res.Reason = "target room not found"
+		return res, nil
+	} else if err != nil {
+		return nil, err
+	}
+	// 检查当前房间状态是否可以取消
+	if targetRoom.Caller != clientData.Pubkey || targetRoom.State != room.StateCreated ||
+		targetRoom.EndedAt != nil {
+		res.Reason = "invalid room state"
+		return res, nil
+	}
+
+	// 更新房间状态 为 已取消
+	now := time.Now()
+	err = h.DbClient.Room.UpdateOne(targetRoom).
+		SetState(room.StateCancelled).
+		SetEndedAt(now).
+		Exec(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// 如果被叫方已经接入,但还处于等待状态(没有选择 加入 还是 拒绝), 通知📢被叫方呼叫已取消
+	peerSock, exist := h.sessions.Load(targetRoom.Callee)
+	if exist {
+		SendMsgToClient(peerSock, NotifyCancelChat, CancelChatNotify{
+			ChatID: request.ChatID,
+			Reason: request.Reason,
+		})
+	}
+
+	return res, nil
+}
+
+func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+	request *AcceptChatReq) (*AcceptChatRes, error) {
+
+	return nil, nil
+}
+func HandleRejectChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+	request *RejectChatReq) (*RejectChatRes, error) {
+
+	return nil, nil
+}
+
+var (
+	// 密钥 key，当前环境固定值
+	decodedSecret = MustDecodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
+	signKey       = jwt.WithKey(jwa.HS256, decodedSecret)
+)
+
+func MustDecodeBase64(encodedString string) []byte {
+	decoded, err := base64.StdEncoding.DecodeString(encodedString)
+	if err != nil {
+		panic(err)
+	}
+	return decoded
 }

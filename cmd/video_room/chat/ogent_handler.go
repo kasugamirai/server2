@@ -4,17 +4,17 @@ import (
 	"context"
 	"database/sql"
 
+	"freefrom.space/nobot/chat"
 	ogent "freefrom.space/nobot/ogent/room"
-	"freefrom.space/nobot/room"
 )
 
 type OgentHandler struct {
 	Config   Config
-	DbClient *room.Client
+	DbClient *chat.Client
 	DB       *sql.DB
 }
 
-func NewOgentHandler(config Config, c *room.Client, db *sql.DB) *OgentHandler {
+func NewOgentHandler(config Config, c *chat.Client, db *sql.DB) *OgentHandler {
 	return &OgentHandler{
 		Config:   config,
 		DbClient: c,

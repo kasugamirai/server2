@@ -70,9 +70,9 @@ EOF
         action=$(gum choose \
             "entgo code gen eve" \
             "entgo code gen core" \
-            "entgo code gen room" \
+            "entgo code gen chat" \
             "GraphQL code gen" \
-            "Run ogen ogm for room" \
+            "Run ogen ogm for chat" \
             "quit")
     else
         action="entgo code gen"
@@ -88,10 +88,10 @@ EOF
         "entgo code gen eve")
             entgo_code_gen "eve"
             ;;
-        "entgo code gen room")
-            entgo_code_gen "room"
+        "entgo code gen chat")
+            entgo_code_gen "chat"
             ;;
-        "Run ogen ogm for room")
+        "Run ogen ogm for chat")
             ogen_ogm_code_gen
             ;;
         "quit")

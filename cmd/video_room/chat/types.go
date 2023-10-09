@@ -37,7 +37,6 @@ type (
 		Pubkey    string `validate:"required,hexadecimal,len=64" form:"pubkey"`
 		TimeStamp int64  `validate:"required,gt=0" form:"timestamp"`
 		Sign      string `validate:"required,base64" form:"sign"`
-		PubkeyHex []byte `form:"-"`
 
 		//PeerPubKey  string `validate:"required,hexadecimal,len=64" form:"peer_pubkey"`
 		//CallType    string `validate:"required,oneof=caller callee" form:"call_type"`
@@ -68,7 +67,6 @@ func decodeConnUser(r *http.Request) (*ConnUser, error) {
 		return nil, err
 	}
 
-	req.PubkeyHex, _ = hex.DecodeString(req.Pubkey)
 	return req, nil
 }
 

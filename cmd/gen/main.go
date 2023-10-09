@@ -37,8 +37,8 @@ func main() {
 		entgen("core")
 	case "eve":
 		entgen("eve")
-	case "room":
-		entgen("room")
+	case "chat":
+		entgen("chat")
 	default:
 		log.Warn().Str("service", svc).Msg("unknown service")
 	}

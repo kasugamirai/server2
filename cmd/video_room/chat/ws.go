@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"freefrom.space/nobot/room"
+	"freefrom.space/nobot/chat"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
 	"net/http"
@@ -18,7 +18,7 @@ type (
 
 		// 房间状态 当前只在db中维护更新
 		//activeRooms *gws.ConcurrentMap[string, Room]
-		DbClient *room.Client
+		DbClient *chat.Client
 	}
 )
 
@@ -27,7 +27,7 @@ const (
 	PingWait     = 2 * time.Second
 )
 
-func NewWebsocketHandler(entClient *room.Client) func(http.ResponseWriter, *http.Request) {
+func NewWebsocketHandler(entClient *chat.Client) func(http.ResponseWriter, *http.Request) {
 	handler := &Handler{
 		sessions: gws.NewConcurrentMap[string, *gws.Conn](16),
 		DbClient: entClient,
@@ -140,8 +140,15 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 			Ok:       false,
 			ErrorMsg: err.Error(),
 		}
-		errResp, _ := json.Marshal(wsResp)
-		_ = socket.WriteMessage(message.Opcode, errResp)
+		errResp, err := json.Marshal(wsResp)
+		if err != nil {
+			log.Debug().Err(err).Msg("marshal json failed")
+			return
+		}
+		err = socket.WriteMessage(message.Opcode, errResp)
+		if err != nil {
+			log.Debug().Err(err).Msg("write msg failed")
+		}
 	}
 }
 

@@ -1,8 +1,6 @@
 package chat
 
 import (
-	"encoding/base64"
-	"log"
 	"testing"
 	"time"
 
@@ -73,7 +71,7 @@ func TestJwt(t *testing.T) {
 	}
 
 	// Decode the secret key from base64
-	decodedSecret := decodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
+	decodedSecret := MustDecodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
 
 	// Sign the token using HS256 and the decoded secret key
 	signKey := jwt.WithKey(jwa.HS256, decodedSecret)
@@ -82,12 +80,4 @@ func TestJwt(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log(string(signedToken))
-}
-
-func decodeBase64(encodedString string) []byte {
-	decoded, err := base64.StdEncoding.DecodeString(encodedString)
-	if err != nil {
-		log.Fatalf("failed to decode base64 string: %s", err)
-	}
-	return decoded
 }

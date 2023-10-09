@@ -22,10 +22,10 @@ import (
 	"github.com/urfave/cli/v2"
 
 	"freefrom.space/nobot/base"
+	"freefrom.space/nobot/chat"
+	"freefrom.space/nobot/chat/migrate"
 	og "freefrom.space/nobot/ogent"
 	ogent "freefrom.space/nobot/ogent/room"
-	"freefrom.space/nobot/room"
-	"freefrom.space/nobot/room/migrate"
 )
 
 func CommonIndex() http.HandlerFunc {
@@ -139,7 +139,7 @@ var ServiceCmd = &cli.Command{
 		log.Logger = log.Level(logLevel)
 
 		entDrive, db := base.OpenEntClientWithPGX(config.DbURL)
-		entClient := room.NewClient(room.Driver(entDrive))
+		entClient := chat.NewClient(chat.Driver(entDrive))
 		defer func() { _ = entClient.Close() }()
 
 		// 创建/迁移db schema
