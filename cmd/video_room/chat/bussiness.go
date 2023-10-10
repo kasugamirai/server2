@@ -410,15 +410,7 @@ func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	clientData.RoomID = int64(roomID)
 
 	// 通知主叫 TODO 恰好主叫不在线,这种情况暂不处理
-	h.sessions.Range(func(key string, value *gws.Conn) bool {
-		log.Info().
-			Str("pubkey", key).
-			Msg("dump sessions")
-		return true
-	})
-	peerSock, exist := h.sessions.Load(tRoom.Caller)
-
-	if exist {
+	if peerSock, exist := h.sessions.Load(tRoom.Caller); exist {
 		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
 	} else {
 		log.Info().Msg("peer sock not found")
