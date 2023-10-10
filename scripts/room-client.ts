@@ -1,46 +1,109 @@
-const wsURL = new URL('ws://localhost:8050/ws')
-const sp = wsURL.searchParams
-sp.append('pubkey', '0176e20484e5b58e1d1108943d7f161a2f71b4abc1f4d60b721b6f15887cf524')
+const Cmd = {
+    CmdCreateChat: "CreateChat",
+    CmdAcceptChat: "AcceptChat",
+    CmdRejectChat: "RejectChat",
+    CmdCancelChat: "CancelChat",
+    CmdEndChat: "EndChat",
+
+    NotifyAcceptChat: "NotifyAcceptChat",
+    NotifyRejectChat: "NotifyRejectChat",
+    NotifyCancelChat: "NotifyCancelChat",
+    NotifyEndChat: "NotifyEndChat",
+}
+
+const apiPath = 'ws://localhost:8050/ws'
+
+const AlicePubKey = 'b72fb8a3d67456a435ce55a4c5069100b445d761a6477f810d1502e03356403c'
+const BobPubKey = '0176e20484e5b58e1d1108943d7f161a2f71b4abc1f4d60b721b6f15887cf524'
+
+// 模拟主叫流程
+const wsURLAlice = new URL(apiPath)
+const sp = wsURLAlice.searchParams
+sp.append('pubkey', AlicePubKey)
 sp.append('timestamp', '123')
 sp.append('sign', 'YWJjZGUK')
 
 // sp.append('peer_pubkey', 'b72fb8a3d67456a435ce55a4c5069100b445d761a6477f810d1502e03356403c')
 // sp.append('call_type', 'caller')
 
-const wrapReq = (cmd: string, request: any) : string => {
+const wrapReq = (cmd: string, request: object): string => {
     return JSON.stringify([cmd, JSON.stringify(request)])
 }
 
-const wsc = new WebSocket(wsURL)
-wsc.addEventListener('open', ev => {
+
+const wscAlice = new WebSocket(wsURLAlice)
+wscAlice.addEventListener('open', ev => {
     console.log('wsc open ok:', ev.type)
 
-    wsc.send(wrapReq('CreateChat', {
-        peer_pubkey:"b72fb8a3d67456a435ce55a4c5069100b445d761a6477f810d1502e03356403c",
-        created_at: 123,
-        display_name: 'david',
+    wscAlice.send(wrapReq(Cmd.CmdCreateChat, {
+        display_name: 'alice',
         avatar_url: 'https://nostr.how/images/nostrich-150.webp',
+        created_at: 123,
+        peer_pubkey: BobPubKey,
     }))
 
     const tid = setInterval(() => {
-        if (wsc.readyState === WebSocket.OPEN) {
-            wsc.send('ping')
+        if (wscAlice.readyState === WebSocket.OPEN) {
+            wscAlice.send('ping')
         } else {
-            console.log('wsc not open, clear interval')
             clearInterval(tid)
         }
-    }, 3*1000)
+    }, 3 * 1000)
 })
 
-wsc.addEventListener('message',ev => {
-    console.log('wsc message data: ',  ev.data)
+const shareState = {
+    roomID: '',
+    aliceToken: '',
+    bobToken: '',
+}
+
+wscAlice.addEventListener('message', ev => {
+    const resp = JSON.parse(ev.data)
+    console.log('on alice msg: ', resp)
+    if (resp.cmd === Cmd.CmdCreateChat) {
+        shareState.roomID = resp.data.room_id
+        shareState.aliceToken = resp.data.token
+    }
 })
-wsc.addEventListener('error', ev => {
+wscAlice.addEventListener('error', ev => {
     console.log("ws conn err", ev, new Date())
 })
 
 setTimeout(() => {
     console.log('closing')
-    wsc.close(1000, 'bye bye')
+    wscAlice.close(1000, 'bye bye')
     console.log('close ok')
-}, 9*1000)
+}, 10 * 1000)
+
+// 模拟被叫流程
+
+setTimeout(() => {
+    const wsURLBob = new URL(apiPath)
+    const sp2 = wsURLBob.searchParams
+    sp2.append('pubkey', BobPubKey)
+    sp2.append('timestamp', '123')
+    sp2.append('sign', 'YWJjZGUK')
+    const wscBob = new WebSocket(wsURLBob)
+    wscBob.addEventListener('open', ev => {
+        console.log('bob wsc open ok:', ev.type)
+        if (shareState.roomID !== '') {
+            wscBob.send(wrapReq(Cmd.CmdAcceptChat, {
+                room_id: shareState.roomID,
+                display_name: 'bob',
+                avatar_url: 'https://nostr.how/images/nostrich-150.webp',
+                peer_pubkey: AlicePubKey,
+            }))
+        }
+        const tid = setInterval(() => {
+            if (wscBob.readyState === WebSocket.OPEN) {
+                wscBob.send('ping')
+            } else {
+                clearInterval(tid)
+            }
+        }, 3 * 1000)
+    })
+    wscBob.addEventListener('message', ev => {
+        const resp = JSON.parse(ev.data)
+        console.log('bob msg: ', resp)
+    })
+}, 2000)

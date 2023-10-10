@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Client</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #2d3748;
+            color: #edf2f7;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 150vh;
+            background: linear-gradient(180deg, #2d3748, #5B3B8C);
+        }
+
+        .box {
+            background-color: #4a5568;
+            padding: 60px 30px 30px 30px; /* 更改了此处的内边距 */
+            border-radius: 12px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+            width: 80%;
+        }
+
+        label {
+            display: block;
+            margin-top: 15px;
+            font-weight: bold;
+        }
+
+        input,
+        textarea,
+        button {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            box-sizing: border-box;
+            border: 2px solid #9f7aea;
+            background-color: #2d3748;
+            color: #edf2f7;
+            border-radius: 8px;
+        }
+
+        input:hover,
+        textarea:hover,
+        button:hover {
+            border-color: #805AD5;
+        }
+
+        input:focus,
+        textarea:focus,
+        button:focus {
+            border-color: #6B46C1;
+            outline: none;
+        }
+
+        textarea {
+            height: 200px;
+            resize: vertical;
+        }
+
+        .message-log {
+            height: 300px;
+            overflow-y: scroll;
+            background-color: #2d3748;
+            border: 2px solid #9f7aea;
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        #status {
+            display: inline-block;
+            margin-right: 10px;
+        }
+
+        button {
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+
+        button:hover {
+            background-color: #4a5568;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="box">
+    <label for="endpoint">Endpoint:</label>
+    <input type="text" id="endpoint" value="ws://localhost:8050/ws?pubkey=0176e20484e5b58e1d1108943d7f161a2f71b4abc1f4d60b721b6f15887cf524&display_name=david&avatar_url=https://nostr.how/images/nostrich-150.webp&timestamp=123&sign=YWJjZGUK">
+
+    <label>Connection Status:</label>
+    <span id="status">Disconnected</span>
+    <button onclick="connect()">Connect</button>
+
+    <label for="event">Event:</label>
+    <input type="text" id="event" placeholder="Enter event">
+
+    <label for="data">Data:</label>
+    <textarea id="data" placeholder="Enter data as JSON"></textarea>
+
+    <button onclick="sendMessage()">Send Message</button>
+
+    <label>Received Messages:</label>
+    <div class="message-log" id="messages"></div>
+    <button onclick="clearMessages()">Clear Messages</button>
+</div>
+
+<script>
+    let ws;
+
+    function connect() {
+        const endpoint = document.getElementById('endpoint').value;
+        ws = new WebSocket(endpoint);
+
+        ws.onopen = function() {
+            setStatus("Connected");
+        };
+
+        ws.onclose = function() {
+            setStatus("Disconnected");
+        };
+
+        ws.onmessage = function(event) {
+            const messages = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.textContent = event.data;
+            messages.prepend(messageDiv);
+        };
+
+        setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+                ws.send('ping');
+            }
+        }, 1000);
+    }
+
+    function sendMessage() {
+        const eventValue = document.getElementById('event').value;
+        const dataValue = JSON.stringify(JSON.parse(document.getElementById('data').value));
+        const messageObject = [eventValue, dataValue];
+        ws.send(JSON.stringify(messageObject));
+    }
+
+    function setStatus(status) {
+        const statusElement = document.getElementById('status');
+        statusElement.textContent = status;
+    }
+
+    function clearMessages() {
+        document.getElementById('messages').innerHTML = '';
+    }
+</script>
+
+</body>
+
+</html>

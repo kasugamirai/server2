@@ -112,6 +112,20 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 		} else {
 			return nil, ErrHandleCmdFailed
 		}
+	case CmdEndChat:
+		var request EndChatReq
+		if err := json.Unmarshal([]byte(msg), &request); err != nil {
+			return nil, ErrBadRequestDecodeJson
+		}
+		if err := validate.Struct(&request); err != nil {
+			return nil, ErrBadRequestValidate
+		}
+		if resp, err := HandleEndChat(ctx, h, socket, clientData, &request); err == nil {
+			wsResp.Data = resp
+			wsResp.Ok = true
+		} else {
+			return nil, ErrHandleCmdFailed
+		}
 
 	default:
 		return nil, ErrUnknownCmd
@@ -124,18 +138,24 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 	return resp, nil
 }
 
+// 交互的指令定义
 const (
 	CmdCreateChat = "CreateChat"
 	CmdAcceptChat = "AcceptChat"
 	CmdRejectChat = "RejectChat"
 	CmdCancelChat = "CancelChat"
+	CmdEndChat    = "EndChat"
 
 	// 通知类消息,服务器主动发给客户端
 	// 主叫取消通话后, 服务器通知 被叫的命令
 
+	NotifyAcceptChat = "NotifyAcceptChat"
+	NotifyRejectChat = "NotifyRejectChat"
 	NotifyCancelChat = "NotifyCancelChat"
+	NotifyEndChat    = "NotifyEndChat"
 )
 
+// 交互的消息定义
 type (
 	CmdDispatcher struct {
 		h      *Handler
@@ -159,22 +179,34 @@ type (
 	}
 
 	CreateChatRes struct {
-		ChatID           string    `json:"chat_id"`
+		RoomID           string    `json:"room_id" validate:"required,number"`
 		TokenExpiredTime time.Time `json:"token_expired_time"`
-		AllThinkerToken  string    `json:"all_thinker_token"`
+		Token            string    `json:"token"`
 	}
 
 	AcceptChatReq struct {
+		RoomID      string `json:"room_id" validate:"required,number"`
+		DisplayName string `json:"display_name" validate:"required" mod:"trim" form:"display_name"`
+		AvatarURL   string `json:"avatar_url" validate:"required" form:"avatar_url"`
+		PeerPubkey  string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
 	}
 	AcceptChatRes struct {
+		Ok               bool      `json:"ok"`
+		Reason           string    `json:"reason"`
+		TokenExpiredTime time.Time `json:"token_expired_time"`
+		AllThinkerToken  string    `json:"token"`
 	}
+
 	RejectChatReq struct {
+		RoomID     string `json:"room_id" validate:"required,number"`
+		PeerPubkey string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
 	}
 	RejectChatRes struct {
+		Ok bool `json:"ok"`
 	}
 
 	CancelChatReq struct {
-		ChatID string `json:"chat_id" validate:"required,number"`
+		RoomID string `json:"room_id" validate:"required,number"`
 		Reason string `json:"reason"`
 	}
 
@@ -183,13 +215,24 @@ type (
 		Reason string `json:"reason"`
 	}
 
+	EndChatReq struct {
+		RoomID string `json:"room_id" validate:"required,number"`
+		Reason string `json:"reason"`
+	}
+
+	EndChatRes struct {
+		Ok bool `json:"ok"`
+	}
+
+	EmptyMsgNotify struct {
+		Reason string `json:"reason"`
+	}
+
 	CancelChatNotify struct {
-		ChatID string `json:"chat_id"`
+		RoomID string `json:"room_id"`
 		Reason string `json:"reason"`
 	}
 )
-
-// 检查主叫是否已经创建过房间, 是否已经是被叫
 
 func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
 	request *CreateChatReq) (*CreateChatRes, error) {
@@ -240,28 +283,30 @@ func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	}
 
 	roomID := strconv.FormatInt(newRoom.ID, 10)
+	clientData.RoomID = newRoom.ID
+
 	// 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
 	expireTime := time.Now().Add(3 * time.Minute)
-	userToken, err := BuildAllThinkerToken(roomID, clientData, request, expireTime)
+	userToken, err := BuildAllThinkerToken(roomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
 	if err != nil {
 		return nil, err
 	}
 
 	var res = &CreateChatRes{
-		ChatID:           roomID,
-		AllThinkerToken:  userToken,
+		RoomID:           roomID,
+		Token:            userToken,
 		TokenExpiredTime: expireTime,
 	}
 
 	return res, nil
 }
 
-func BuildAllThinkerToken(roomID string, connUser *ConnUser, req *CreateChatReq,
+func BuildAllThinkerToken(roomID string, connUser *ConnUser, name, avatar string,
 	expireTime time.Time) (string, error) {
 	// Define user map
 	user := map[string]string{
-		"avatar":       req.AvatarURL,
-		"name":         req.DisplayName,
+		"avatar":       avatar,
+		"name":         name,
 		"id":           connUser.Pubkey, // 用户ID，即用户唯一标志符，可自定义
 		"meetRoomRole": "1",             // 用户角色：1主持人 2成员，可自定义
 	}
@@ -294,7 +339,7 @@ func HandleCancelChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 		Ok: false,
 	}
 
-	chatID, _ := strconv.Atoi(request.ChatID)
+	chatID, _ := strconv.Atoi(request.RoomID)
 
 	targetRoom, err := h.DbClient.Room.Query().Where(room.IDEQ(int64(chatID))).First(ctx)
 	if chat.IsNotFound(err) {
@@ -323,23 +368,151 @@ func HandleCancelChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	peerSock, exist := h.sessions.Load(targetRoom.Callee)
 	if exist {
 		SendMsgToClient(peerSock, NotifyCancelChat, CancelChatNotify{
-			ChatID: request.ChatID,
+			RoomID: request.RoomID,
 			Reason: request.Reason,
 		})
 	}
 
+	res.Ok = true
 	return res, nil
 }
 
 func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
 	request *AcceptChatReq) (*AcceptChatRes, error) {
+	res := &AcceptChatRes{
+		Ok:     false,
+		Reason: "",
+	}
 
-	return nil, nil
+	roomID, _ := strconv.Atoi(request.RoomID)
+	tRoom, err := h.DbClient.Room.Query().
+		Where(room.IDEQ(int64(roomID)),
+			room.CalleeEQ(clientData.Pubkey),
+			room.CallerEQ(request.PeerPubkey),
+		).
+		First(ctx)
+	if chat.IsNotFound(err) {
+		res.Reason = "invalid room id"
+		return res, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// 参数有效后, 更新db状态
+	err = h.DbClient.Room.UpdateOne(tRoom).
+		SetState(room.StateStarted).
+		Exec(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	clientData.RoomID = int64(roomID)
+
+	// 通知主叫 TODO 恰好主叫不在线,这种情况暂不处理
+	h.sessions.Range(func(key string, value *gws.Conn) bool {
+		log.Info().
+			Str("pubkey", key).
+			Msg("dump sessions")
+		return true
+	})
+	peerSock, exist := h.sessions.Load(tRoom.Caller)
+
+	if exist {
+		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
+	} else {
+		log.Info().Msg("peer sock not found")
+	}
+
+	// 创建token
+	expireTime := time.Now().Add(3 * time.Minute)
+	userToken, err := BuildAllThinkerToken(request.RoomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
+	res.AllThinkerToken = userToken
+	res.TokenExpiredTime = expireTime
+
+	return res, nil
 }
+
 func HandleRejectChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
 	request *RejectChatReq) (*RejectChatRes, error) {
+	res := &RejectChatRes{
+		Ok: false,
+	}
 
-	return nil, nil
+	roomID, _ := strconv.Atoi(request.RoomID)
+	tRoom, err := h.DbClient.Room.Query().
+		Where(room.IDEQ(int64(roomID)), room.CalleeEQ(clientData.Pubkey)).
+		First(ctx)
+	if chat.IsNotFound(err) {
+		return res, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// 参数有效后, 更新db状态
+	err = h.DbClient.Room.UpdateOne(tRoom).
+		SetState(room.StateEnded).
+		Exec(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// 通知主叫 TODO 恰好主叫不在线,这种情况暂不处理
+	peerSock, exist := h.sessions.Load(tRoom.Caller)
+	if exist {
+		SendMsgToClient(peerSock, NotifyRejectChat, EmptyMsgNotify{})
+	}
+
+	// 创建token
+	res.Ok = true
+	return res, nil
+}
+
+func HandleEndChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+	request *EndChatReq) (*EndChatRes, error) {
+	roomID, _ := strconv.Atoi(request.RoomID)
+	res := &EndChatRes{
+		Ok: false,
+	}
+
+	if clientData.RoomID != int64(roomID) {
+		return res, nil
+	}
+
+	tRoom, err := h.DbClient.Room.Query().
+		Where(room.IDEQ(int64(roomID))).
+		First(ctx)
+
+	if chat.IsNotFound(err) {
+		return nil, err
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	err = h.DbClient.Room.UpdateOne(tRoom).
+		SetState(room.StateEnded).
+		SetEndedAt(now).
+		Exec(ctx)
+
+	var peerPubKey string
+	if tRoom.Caller == clientData.Pubkey {
+		peerPubKey = tRoom.Callee
+	} else if tRoom.Callee == clientData.Pubkey {
+		peerPubKey = tRoom.Caller
+	}
+	peerSock, exist := h.sessions.Load(peerPubKey)
+	if exist {
+		SendMsgToClient(peerSock, NotifyEndChat, EmptyMsgNotify{})
+	} else {
+		log.Info().Msg("peer client maybe not online")
+	}
+
+	res.Ok = true
+	return res, nil
 }
 
 var (

@@ -38,8 +38,7 @@ type (
 		TimeStamp int64  `validate:"required,gt=0" form:"timestamp"`
 		Sign      string `validate:"required,base64" form:"sign"`
 
-		//PeerPubKey  string `validate:"required,hexadecimal,len=64" form:"peer_pubkey"`
-		//CallType    string `validate:"required,oneof=caller callee" form:"call_type"`
+		RoomID int64 `form:"-"`
 	}
 )
 

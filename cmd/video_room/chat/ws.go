@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"freefrom.space/nobot/chat"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
@@ -33,7 +32,7 @@ func NewWebsocketHandler(entClient *chat.Client) func(http.ResponseWriter, *http
 		DbClient: entClient,
 	}
 	wsUpgrader := gws.NewUpgrader(handler, &gws.ServerOption{
-		ReadAsyncEnabled: true,
+		ReadAsyncEnabled: false,
 		CompressEnabled:  true,
 		Authorize:        NewWsAuthorize(handler),
 	})
@@ -59,7 +58,9 @@ func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 			return false
 		}
 		if !connUser.Verify() {
-			log.Err(fmt.Errorf("Failed to verify connection user")).Msg("Verification failed for pubkey: " + connUser.Pubkey)
+			log.Error().
+				Str("pubkey", connUser.Pubkey).
+				Msg("Verification failed for pubkey")
 			return false
 		}
 
@@ -88,6 +89,7 @@ func (h *Handler) OnOpen(ws *gws.Conn) {
 	if conn, ok := h.sessions.Load(clientData.Pubkey); ok {
 		conn.WriteClose(1000, []byte("close existing sock"))
 	}
+	h.sessions.Store(clientData.Pubkey, ws)
 
 	// 设置 读写超时时间, ping + 等待间隔
 	_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
