@@ -286,6 +286,10 @@ func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 
 	// 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
 	expireTime := time.Now().Add(3 * time.Minute)
+	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
+	if request.AvatarURL == "" {
+		request.AvatarURL = "https://i.nostrimg.com/f1f4fa4b5c0e497e32bf8ce26a99c6214e665a5e773ace166c3f8a2abcef26bc/file.jpg"
+	}
 	userToken, err := BuildAllThinkerToken(roomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
 	if err != nil {
 		return nil, err
@@ -385,6 +389,9 @@ func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 
 	// 创建token
 	expireTime := time.Now().Add(3 * time.Minute)
+	if request.AvatarURL == "" {
+		request.AvatarURL = "https://i.nostrimg.com/f1f4fa4b5c0e497e32bf8ce26a99c6214e665a5e773ace166c3f8a2abcef26bc/file.jpg"
+	}
 	userToken, err := BuildAllThinkerToken(request.RoomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
 	res.AllThinkerToken = userToken
 	res.TokenExpiredTime = expireTime

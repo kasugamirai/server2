@@ -22,8 +22,8 @@ type (
 )
 
 const (
-	PingInterval = 3 * time.Second
-	PingWait     = 2 * time.Second
+	PingInterval = 30 * time.Second
+	PingWait     = 20 * time.Second
 )
 
 func NewWebsocketHandler(entClient *chat.Client) func(http.ResponseWriter, *http.Request) {
