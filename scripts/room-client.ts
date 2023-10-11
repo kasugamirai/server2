@@ -38,7 +38,8 @@ wscAlice.addEventListener('open', ev => {
 
     wscAlice.send(wrapReq(Cmd.CmdCreateChat, {
         display_name: 'alice',
-        avatar_url: 'https://nostr.how/images/nostrich-150.webp',
+        // avatar_url: 'https://nostr.how/images/nostrich-150.webp',
+        avatar_url: '',
         created_at: 123,
         peer_pubkey: BobPubKey,
     }))

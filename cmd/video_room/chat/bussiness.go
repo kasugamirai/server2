@@ -172,7 +172,7 @@ type (
 
 	CreateChatReq struct {
 		DisplayName string `json:"display_name" validate:"required" mod:"trim" form:"display_name"`
-		AvatarURL   string `json:"avatar_url" validate:"required" form:"avatar_url"`
+		AvatarURL   string `json:"avatar_url" validate:"" form:"avatar_url"`
 		PeerPubkey  string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
 		CreatedAt   int64  `json:"created_at" validate:"required,gt=0"`
 	}
@@ -186,7 +186,7 @@ type (
 	AcceptChatReq struct {
 		RoomID      string `json:"room_id" validate:"required,number"`
 		DisplayName string `json:"display_name" validate:"required" mod:"trim" form:"display_name"`
-		AvatarURL   string `json:"avatar_url" validate:"required" form:"avatar_url"`
+		AvatarURL   string `json:"avatar_url" validate:"" form:"avatar_url"`
 		PeerPubkey  string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
 	}
 	AcceptChatRes struct {
