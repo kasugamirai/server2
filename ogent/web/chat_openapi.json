@@ -21,21 +21,23 @@
       "description": "dev server"
     },
     {
-      "url": "https://devapi.freefrom.space/chat",
+      "url": "https://chat-dev.freefrom.space/chat",
       "description": "development server"
     },
     {
-      "url": "https://api.freefrom.space/chat",
+      "url": "https://chat.freefrom.space/chat",
       "description": "production server"
     }
   ],
   "paths": {
-    "/verified_users": {
+    "/ws": {
       "get": {
         "tags": [
-          "verified user"
+          "room"
         ],
-        "operationId": "getVerifiedUserList",
+        "summary": "获取服务器状态",
+        "description": "## 获取服务器状态\n- 活跃的ws连接\n- 房间数量\n",
+        "operationId": "GetRoomState",
         "responses": {
           "200": {
             "description": "ok",
@@ -45,28 +47,7 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "properties": {
-                      "pubkey": {
-                        "description": "pubkey in hex string format",
-                        "type": "string",
-                        "maxLength": 64,
-                        "minLength": 64,
-                        "pattern": "[0-9a-fA-F]{64}",
-                        "example": "f0eab82c761167393a15e0a6194b0f1f278b175ed2ac642d7677e9a7b86773e6"
-                      },
-                      "kind": {
-                        "description": "pubkey verified type",
-                        "type": "string",
-                        "enum": [
-                          "blue",
-                          "purple"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "pubkey",
-                      "kind"
-                    ]
+                    "additionalProperties": true
                   }
                 }
               }
@@ -98,12 +79,8 @@
   },
   "tags": [
     {
-      "name": "verified user",
+      "name": "room",
       "description": "verified user crud"
-    },
-    {
-      "name": "verified info",
-      "description": "verified user type"
     }
   ]
 }

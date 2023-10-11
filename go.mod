@@ -5,19 +5,19 @@ go 1.21
 //replace github.com/n0madic/twitter-scraper => ../nobot-express/twitter-scraper
 
 require (
-	entgo.io/ent v0.12.3
-	github.com/99designs/gqlgen v0.17.36
+	entgo.io/ent v0.12.4
+	github.com/99designs/gqlgen v0.17.39
 	github.com/JohannesKaufmann/html-to-markdown v1.4.1
 	github.com/benbjohnson/hashfs v0.2.1
-	github.com/carlmjohnson/requests v0.23.4
+	github.com/carlmjohnson/requests v0.23.5
 	github.com/charmbracelet/bubbles v0.16.1
 	github.com/charmbracelet/bubbletea v0.24.2
-	github.com/charmbracelet/lipgloss v0.8.0
+	github.com/charmbracelet/lipgloss v0.9.0
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.2.0
 	github.com/go-chi/chi/v5 v5.0.10
 	github.com/go-chi/cors v1.2.1
 	github.com/go-chi/httplog v0.3.1
-	github.com/go-co-op/gocron v1.34.0
+	github.com/go-co-op/gocron v1.35.2
 	github.com/go-faster/errors v0.6.1
 	github.com/go-faster/jx v1.1.0
 	github.com/go-playground/form/v4 v4.2.1
@@ -29,29 +29,29 @@ require (
 	github.com/lxzan/gws v1.6.12
 	github.com/mattn/go-sqlite3 v1.14.17
 	github.com/mmcdole/gofeed v1.2.1
-	github.com/n0madic/twitter-scraper v0.0.0-20230711213008-94503a2bc36c
-	github.com/nbd-wtf/go-nostr v0.22.1
-	github.com/nutsdb/nutsdb v0.14.0
-	github.com/ogen-go/ogen v0.73.0
+	github.com/n0madic/twitter-scraper v0.0.0-20230916084907-1d28e435ff74
+	github.com/nbd-wtf/go-nostr v0.24.2
+	github.com/nutsdb/nutsdb v0.14.1
+	github.com/ogen-go/ogen v0.76.0
 	github.com/pkg/errors v0.9.1
 	github.com/robfig/cron/v3 v3.0.1
-	github.com/rs/zerolog v1.30.0
+	github.com/rs/zerolog v1.31.0
 	github.com/samber/lo v1.38.1
 	github.com/spf13/cobra v1.7.0
 	github.com/spf13/pflag v1.0.5
 	github.com/urfave/cli/v2 v2.25.7
-	github.com/vektah/gqlparser/v2 v2.5.8
+	github.com/vektah/gqlparser/v2 v2.5.10
 	github.com/yuin/goldmark v1.5.6
-	go.opentelemetry.io/otel v1.17.0
-	go.opentelemetry.io/otel/metric v1.17.0
-	go.opentelemetry.io/otel/trace v1.17.0
+	go.opentelemetry.io/otel v1.19.0
+	go.opentelemetry.io/otel/metric v1.19.0
+	go.opentelemetry.io/otel/trace v1.19.0
 	go.uber.org/multierr v1.11.0
 	gopkg.in/yaml.v2 v2.4.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
-	ariga.io/atlas v0.14.0 // indirect
+	ariga.io/atlas v0.14.2 // indirect
 	github.com/PuerkitoBio/goquery v1.8.1 // indirect
 	github.com/agext/levenshtein v1.2.3 // indirect
 	github.com/agnivade/levenshtein v1.1.1 // indirect
@@ -124,6 +124,7 @@ require (
 	github.com/segmentio/asm v1.2.0 // indirect
 	github.com/segmentio/go-camelcase v0.0.0-20160726192923-7085f1e3c734 // indirect
 	github.com/segmentio/go-snakecase v1.2.0 // indirect
+	github.com/sosodev/duration v1.1.0 // indirect
 	github.com/tidwall/btree v1.7.0 // indirect
 	github.com/tidwall/gjson v1.16.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
@@ -133,7 +134,7 @@ require (
 	github.com/xujiajun/utils v0.0.0-20220904132955-5f7c5b914235 // indirect
 	github.com/zclconf/go-cty v1.14.0 // indirect
 	go.uber.org/atomic v1.9.0 // indirect
-	go.uber.org/zap v1.25.0 // indirect
+	go.uber.org/zap v1.26.0 // indirect
 	golang.org/x/crypto v0.13.0 // indirect
 	golang.org/x/exp v0.0.0-20230905200255-921286631fa9 // indirect
 	golang.org/x/mod v0.12.0 // indirect

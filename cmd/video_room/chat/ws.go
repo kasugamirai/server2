@@ -19,6 +19,10 @@ type (
 		//activeRooms *gws.ConcurrentMap[string, Room]
 		DbClient *chat.Client
 	}
+	WsServer struct {
+		handler  *Handler
+		upgrader *gws.Upgrader
+	}
 )
 
 const (
@@ -26,7 +30,7 @@ const (
 	PingWait     = 20 * time.Second
 )
 
-func NewWebsocketHandler(entClient *chat.Client) func(http.ResponseWriter, *http.Request) {
+func NewWsServer(entClient *chat.Client) *WsServer {
 	handler := &Handler{
 		sessions: gws.NewConcurrentMap[string, *gws.Conn](16),
 		DbClient: entClient,
@@ -36,17 +40,22 @@ func NewWebsocketHandler(entClient *chat.Client) func(http.ResponseWriter, *http
 		CompressEnabled:  true,
 		Authorize:        NewWsAuthorize(handler),
 	})
-	return func(writer http.ResponseWriter, request *http.Request) {
-		ws, err := wsUpgrader.Upgrade(writer, request)
-		if err != nil {
-			log.Err(err).Msg("ws upgrade failed")
-			return
-		}
-		go func() {
-			// Blocking prevents the context from being GC.
-			ws.ReadLoop()
-		}()
+	return &WsServer{
+		handler:  handler,
+		upgrader: wsUpgrader,
 	}
+}
+
+func (c *WsServer) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	ws, err := c.upgrader.Upgrade(writer, request)
+	if err != nil {
+		log.Err(err).Msg("ws upgrade failed")
+		return
+	}
+	go func() {
+		// Blocking prevents the context from being GC.
+		ws.ReadLoop()
+	}()
 }
 
 func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {

@@ -165,7 +165,8 @@ var ServiceCmd = &cli.Command{
 			entClient = entClient.Debug() // 开启 DB的调试模式
 		}
 
-		apiHandler := NewOgentHandler(config, entClient, db)
+		ws := NewWsServer(entClient)
+		apiHandler := NewOgentHandler(config, entClient, db, ws)
 		ash := &AppSecurityHandler{}
 		ogentServer, err := ogent.NewServer(
 			apiHandler, ash, ogent.WithMaxMultipartMemory(32<<20), // 32 MB
@@ -185,7 +186,7 @@ var ServiceCmd = &cli.Command{
 			openAPIRouter.Use(middleware.PathRewrite("/"+config.ApiPrefix+"/", "/"))
 			openAPIRouter.Handle("/"+config.ApiPrefix+"/*", ogentServer)
 		})
-		rootRouter.Handle("/ws", http.HandlerFunc(NewWebsocketHandler(entClient)))
+		rootRouter.Handle("/ws", ws)
 		og.AddSwaggerUI(rootRouter)
 
 		var server *http.Server

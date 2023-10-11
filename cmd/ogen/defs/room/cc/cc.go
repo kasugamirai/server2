@@ -3,31 +3,29 @@ package cc
 import "github.com/ogen-go/ogen"
 
 const (
-	TagVerifiedUser = "verified user"
-	TagVerifiedInfo = "verified info"
+	TagRoom = "room"
 
-	OpGetVerifiedUserList = "getVerifiedUserList"
-	PathVerifiedUsers     = "/verified_users"
+	OpGetRoomState    = "GetRoomState"
+	PathVerifiedUsers = "/ws"
 )
 
 const (
-	SummaryGetVerifiedUserList = ""
-	DescGetVerifiedUserList    = ""
+	SummaryGetRoomState = "获取服务器状态"
+	DescGetRoomState    = `## 获取服务器状态
+- 活跃的ws连接
+- 房间数量
+`
 )
 
 var (
 	PublicOperations = map[string]bool{
-		OpGetVerifiedUserList: false,
+		OpGetRoomState: false,
 	}
 
 	TagList = []ogen.Tag{
 		{
-			Name:        TagVerifiedUser,
+			Name:        TagRoom,
 			Description: "verified user crud",
-		},
-		{
-			Name:        TagVerifiedInfo,
-			Description: "verified user type",
 		},
 	}
 )

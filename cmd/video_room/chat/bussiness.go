@@ -156,10 +156,6 @@ const (
 
 // 交互的消息定义
 type (
-	CmdDispatcher struct {
-		h      *Handler
-		socket *gws.Conn
-	}
 
 	// WsResponse 服务器返回给客户端的 通用response message
 	WsResponse struct {
