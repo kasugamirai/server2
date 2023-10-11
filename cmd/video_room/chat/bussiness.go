@@ -7,8 +7,7 @@ import (
 	"errors"
 	"freefrom.space/nobot/chat"
 	"freefrom.space/nobot/chat/room"
-	"github.com/lestrrat-go/jwx/v2/jwa"
-	"github.com/lestrrat-go/jwx/v2/jwt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
 	"strconv"
@@ -301,38 +300,6 @@ func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	return res, nil
 }
 
-func BuildAllThinkerToken(roomID string, connUser *ConnUser, name, avatar string,
-	expireTime time.Time) (string, error) {
-	// Define user map
-	user := map[string]string{
-		"avatar":       avatar,
-		"name":         name,
-		"id":           connUser.Pubkey, // 用户ID，即用户唯一标志符，可自定义
-		"meetRoomRole": "1",             // 用户角色：1主持人 2成员，可自定义
-	}
-
-	// Create a new JWT token object
-	token, err := jwt.NewBuilder().
-		Issuer("freefrom").
-		Audience([]string{"freefrom_meet"}).
-		Subject("meet.freefrom.club").
-		Expiration(expireTime).
-		Claim("context", map[string]any{"user": user}).
-		Claim("room", roomID).
-		Claim("maxOccupants", 2). // 最大限制人数，可自定义
-		Build()
-	if err != nil {
-		return "", err
-	}
-
-	// Sign the token using HS256 and the decoded secret key
-	signedToken, err := jwt.Sign(token, signKey)
-	if err != nil {
-		return "", err
-	}
-	return string(signedToken), nil
-}
-
 func HandleCancelChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
 	request *CancelChatReq) (*CancelChatRes, error) {
 	res := &CancelChatRes{
@@ -496,8 +463,8 @@ func HandleEndChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData
 	} else if tRoom.Callee == clientData.Pubkey {
 		peerPubKey = tRoom.Caller
 	}
-	peerSock, exist := h.sessions.Load(peerPubKey)
-	if exist {
+
+	if peerSock, exist := h.sessions.Load(peerPubKey); exist {
 		SendMsgToClient(peerSock, NotifyEndChat, EmptyMsgNotify{})
 	} else {
 		log.Info().Msg("peer client maybe not online")
@@ -510,7 +477,6 @@ func HandleEndChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData
 var (
 	// 密钥 key，当前环境固定值
 	decodedSecret = MustDecodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
-	signKey       = jwt.WithKey(jwa.HS256, decodedSecret)
 )
 
 func MustDecodeBase64(encodedString string) []byte {
@@ -519,4 +485,27 @@ func MustDecodeBase64(encodedString string) []byte {
 		panic(err)
 	}
 	return decoded
+}
+
+func BuildAllThinkerToken(roomID string, connUser *ConnUser, name, avatar string,
+	expireTime time.Time) (string, error) {
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub":          "meet.freefrom.club", // 视频服务域名（可含端口），当前环境固定值
+		"iss":          "freefrom",           // Issuer：业务发起端id-双方商定好的标识符，当前环境固定值
+		"aud":          "freefrom_meet",      // Audience：视频服务接收端id-双方商定好的标识符，当前环境固定值
+		"exp":          expireTime.Unix(),
+		"maxOccupants": 2, // 最大限制人数，可自定义
+		"context": map[string]any{
+			"user": map[string]any{
+				"id":           connUser.Pubkey, // 用户ID，即用户唯一标志符，可自定义
+				"name":         name,
+				"avatar":       avatar,
+				"meetRoomRole": "1", // 用户角色：1主持人 2成员，可自定义
+			},
+		},
+		"room": roomID,
+	})
+
+	// Sign the token using HS256 and the decoded secret key
+	return token.SignedString(decodedSecret)
 }

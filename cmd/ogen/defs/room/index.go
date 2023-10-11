@@ -39,10 +39,10 @@ func BasicDefs() *ogen.Spec {
 				SetURL("http://localhost:8050/chat"),
 			ogen.NewServer().
 				SetDescription("development server").
-				SetURL("https://devapi.freefrom.space/chat"),
+				SetURL("https://chat-dev.freefrom.space/chat"),
 			ogen.NewServer().
 				SetDescription("production server").
-				SetURL("https://api.freefrom.space/chat"),
+				SetURL("https://chat.freefrom.space/chat"),
 		)
 	return s
 }
