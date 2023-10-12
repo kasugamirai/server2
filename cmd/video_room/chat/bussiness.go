@@ -139,19 +139,26 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 
 // 交互的指令定义
 const (
-	CmdCreateChat = "CreateChat"
-	CmdAcceptChat = "AcceptChat"
-	CmdRejectChat = "RejectChat"
-	CmdCancelChat = "CancelChat"
-	CmdEndChat    = "EndChat"
+	// 请求-响应 命令
+
+	CmdCreateChat  = "CreateCall"
+	CmdAcceptChat  = "AcceptCall"
+	CmdRejectChat  = "RejectCall"
+	CmdCancelChat  = "CancelCall"
+	CmdEndChat     = "EndCall"
+	CmdRestoreCall = "RestoreCall" // 如果客户端 网络异常(或者是进程异常结束,重新启动后恢复),重新连上服务器获取
+	// 还没有结束的会话
+
+	CmdSyncState = "SyncState" // 状态同步命令. 客户端定时请求,服务器返回最新状态
+	// 服务器检测到状态变化时,也会主动推送更新给客户端
 
 	// 通知类消息,服务器主动发给客户端
 	// 主叫取消通话后, 服务器通知 被叫的命令
 
-	NotifyAcceptChat = "NotifyAcceptChat"
-	NotifyRejectChat = "NotifyRejectChat"
-	NotifyCancelChat = "NotifyCancelChat"
-	NotifyEndChat    = "NotifyEndChat"
+	NotifyAcceptChat = "NotifyAcceptCall"
+	NotifyRejectChat = "NotifyRejectCall"
+	NotifyCancelChat = "NotifyCancelCall"
+	NotifyEndChat    = "NotifyEndCall"
 )
 
 // 交互的消息定义
@@ -166,17 +173,33 @@ type (
 		ErrorMsg  string `json:"error_msg,omitempty"`
 	}
 
+	RestoreCallReq struct {
+	}
+
+	RestoreCallRes struct {
+	}
+
 	CreateChatReq struct {
 		DisplayName string `json:"display_name" validate:"required" mod:"trim" form:"display_name"`
-		AvatarURL   string `json:"avatar_url" validate:"" form:"avatar_url"`
-		PeerPubkey  string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
-		CreatedAt   int64  `json:"created_at" validate:"required,gt=0"`
+		// 可以为空, 为空时使用服务器设置的默认值
+		AvatarURL  string `json:"avatar_url" validate:"" form:"avatar_url"`
+		PeerPubkey string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
+		CreatedAt  int64  `json:"created_at" validate:"required,gt=0"`
+	}
+
+	CreateChatOk struct {
+		RoomID           string `json:"room_id" validate:"required,number"`
+		Token            string `json:"token"`
+		TokenExpiredTime int64  `json:"token_expired_time"`
+	}
+	CreateCallFailed struct {
+		Code   int    `json:"code" validate:"required, oneof=1 2 3"`
+		Reason string `json:"reason" validate:"oneof=callee_busy call_on_other_device other"`
 	}
 
 	CreateChatRes struct {
-		RoomID           string    `json:"room_id" validate:"required,number"`
-		TokenExpiredTime time.Time `json:"token_expired_time"`
-		Token            string    `json:"token"`
+		Content *CreateChatOk     `json:"content,omitempty"`
+		Error   *CreateCallFailed `json:"error,omitempty"`
 	}
 
 	AcceptChatReq struct {
@@ -185,17 +208,27 @@ type (
 		AvatarURL   string `json:"avatar_url" validate:"" form:"avatar_url"`
 		PeerPubkey  string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
 	}
+
+	AcceptCallOK struct {
+		TokenExpiredTime int64  `json:"token_expired_time"`
+		Token            string `json:"token"`
+	}
+
+	AcceptCallFailed struct {
+		Code   int    `json:"code" validate:"required, oneof=1 2 3"`
+		Reason string `json:"reason" validate:"oneof=call_cancelled bad_request other"`
+	}
+
 	AcceptChatRes struct {
-		Ok               bool      `json:"ok"`
-		Reason           string    `json:"reason"`
-		TokenExpiredTime time.Time `json:"token_expired_time"`
-		AllThinkerToken  string    `json:"token"`
+		Content *AcceptCallOK     `json:"content,omitempty"`
+		Error   *AcceptCallFailed `json:"error,omitempty"`
 	}
 
 	RejectChatReq struct {
 		RoomID     string `json:"room_id" validate:"required,number"`
 		PeerPubkey string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
 	}
+
 	RejectChatRes struct {
 		Ok bool `json:"ok"`
 	}
@@ -217,6 +250,13 @@ type (
 
 	EndChatRes struct {
 		Ok bool `json:"ok"`
+	}
+
+	SyncStateNotify struct {
+		// 对面上次在线的时间, 单位是几秒钟以前. 以服务器发送时间为基准. (比如 对端6秒钟没有收发过消息,则为6)
+		PeerLastActive int32  `json:"peer_last_active"`
+		PeerStatus     string `json:"peer_status" validate:"oneof=ready busy in_call"`
+		Status         string `json:"status" validate:"oneof=ready in_call "`
 	}
 
 	EmptyMsgNotify struct {
@@ -292,11 +332,12 @@ func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	}
 
 	var res = &CreateChatRes{
-		RoomID:           roomID,
-		Token:            userToken,
-		TokenExpiredTime: expireTime,
+		Content: &CreateChatOk{
+			RoomID:           roomID,
+			Token:            userToken,
+			TokenExpiredTime: expireTime.Unix(),
+		},
 	}
-
 	return res, nil
 }
 
@@ -346,10 +387,7 @@ func HandleCancelChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 
 func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
 	request *AcceptChatReq) (*AcceptChatRes, error) {
-	res := &AcceptChatRes{
-		Ok:     false,
-		Reason: "",
-	}
+	res := &AcceptChatRes{}
 
 	roomID, _ := strconv.Atoi(request.RoomID)
 	tRoom, err := h.DbClient.Room.Query().
@@ -359,7 +397,10 @@ func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 		).
 		First(ctx)
 	if chat.IsNotFound(err) {
-		res.Reason = "invalid room id"
+		res.Error = &AcceptCallFailed{
+			Code:   2,
+			Reason: "bad_request",
+		}
 		return res, nil
 	}
 	if err != nil {
@@ -389,8 +430,10 @@ func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 		request.AvatarURL = "https://i.nostrimg.com/f1f4fa4b5c0e497e32bf8ce26a99c6214e665a5e773ace166c3f8a2abcef26bc/file.jpg"
 	}
 	userToken, err := BuildAllThinkerToken(request.RoomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
-	res.AllThinkerToken = userToken
-	res.TokenExpiredTime = expireTime
+	res.Content = &AcceptCallOK{
+		TokenExpiredTime: expireTime.Unix(),
+		Token:            userToken,
+	}
 
 	return res, nil
 }
