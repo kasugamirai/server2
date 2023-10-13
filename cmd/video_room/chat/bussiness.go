@@ -61,7 +61,7 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := HandleCreateChat(ctx, h, socket, clientData, &request); err == nil {
+		if resp, err := HandleCreateChat(ctx, h, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -76,7 +76,7 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := HandleAcceptChat(ctx, h, socket, clientData, &request); err == nil {
+		if resp, err := HandleAcceptChat(ctx, h, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -91,7 +91,7 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := HandleRejectChat(ctx, h, socket, clientData, &request); err == nil {
+		if resp, err := HandleRejectChat(ctx, h, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -105,7 +105,7 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := HandleCancelChat(ctx, h, socket, clientData, &request); err == nil {
+		if resp, err := HandleCancelChat(ctx, h, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -119,13 +119,40 @@ func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg s
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := HandleEndChat(ctx, h, socket, clientData, &request); err == nil {
+		if resp, err := HandleEndChat(ctx, h, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
 			return nil, ErrHandleCmdFailed
 		}
-
+	case CmdRestoreCall:
+		var request RestoreCallReq
+		if err := json.Unmarshal([]byte(msg), &request); err != nil {
+			return nil, ErrBadRequestDecodeJson
+		}
+		if err := validate.Struct(&request); err != nil {
+			return nil, ErrBadRequestValidate
+		}
+		if resp, err := HandleRestoreCall(ctx, h, clientData, &request); err == nil {
+			wsResp.Data = resp
+			wsResp.Ok = true
+		} else {
+			return nil, ErrHandleCmdFailed
+		}
+	case CmdSyncState:
+		var request SyncStateReq
+		if err := json.Unmarshal([]byte(msg), &request); err != nil {
+			return nil, ErrBadRequestDecodeJson
+		}
+		if err := validate.Struct(&request); err != nil {
+			return nil, ErrBadRequestValidate
+		}
+		if resp, err := HandleSyncState(ctx, h, clientData, &request); err == nil {
+			wsResp.Data = resp
+			wsResp.Ok = true
+		} else {
+			return nil, ErrHandleCmdFailed
+		}
 	default:
 		return nil, ErrUnknownCmd
 	}
@@ -177,6 +204,8 @@ type (
 	}
 
 	RestoreCallRes struct {
+		Ok     bool   `json:"ok"`
+		Reason string `json:"reason"`
 	}
 
 	CreateChatReq struct {
@@ -194,7 +223,9 @@ type (
 	}
 	CreateCallFailed struct {
 		Code   int    `json:"code" validate:"required, oneof=1 2 3"`
-		Reason string `json:"reason" validate:"oneof=callee_busy call_on_other_device other"`
+		Reason string `json:"reason" validate:""`
+		// 被叫通话中 已在其他设备通话中
+		ToastKey string `json:"toast_key" validate:"oneof=video_call_toast_on_call_block video_call_toast_device_block"`
 	}
 
 	CreateChatRes struct {
@@ -215,8 +246,10 @@ type (
 	}
 
 	AcceptCallFailed struct {
-		Code   int    `json:"code" validate:"required, oneof=1 2 3"`
-		Reason string `json:"reason" validate:"oneof=call_cancelled bad_request other"`
+		Code   int    `json:"code" validate:"required"`
+		Reason string `json:"reason" validate:""`
+		// 主叫已取消、已中断的情况
+		ToastKey string `json:"toast_key" validate:"oneof=video_call_toast_failed_to_create_call bad_request"`
 	}
 
 	AcceptChatRes struct {
@@ -252,11 +285,16 @@ type (
 		Ok bool `json:"ok"`
 	}
 
+	SyncStateReq struct {
+	}
+
 	SyncStateNotify struct {
-		// 对面上次在线的时间, 单位是几秒钟以前. 以服务器发送时间为基准. (比如 对端6秒钟没有收发过消息,则为6)
-		PeerLastActive int32  `json:"peer_last_active"`
-		PeerStatus     string `json:"peer_status" validate:"oneof=ready busy in_call"`
-		Status         string `json:"status" validate:"oneof=ready in_call "`
+		CallerLastActive int32 `json:"caller_last_active"` // 主叫上次活动时间. 单位:秒数
+		CalleeLastActive int32 `json:"callee_last_active"` // 被叫上次活动时间. 单位:秒数
+		CreatedTick      int32 `json:"created_tick"`       // 房间创建好之后开始的秒数
+		StartedTick      int32 `json:"started_tick"`       // 被叫接听后开始的秒数
+		//PeerStatus     string `json:"peer_status" validate:"oneof=ready busy in_call"`
+		//Status         string `json:"status" validate:"oneof=ready in_call "`
 	}
 
 	EmptyMsgNotify struct {
@@ -269,7 +307,7 @@ type (
 	}
 )
 
-func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *CreateChatReq) (*CreateChatRes, error) {
 
 	activeRoomList, err := h.DbClient.Room.Query().
@@ -341,7 +379,7 @@ func HandleCreateChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	return res, nil
 }
 
-func HandleCancelChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+func HandleCancelChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *CancelChatReq) (*CancelChatRes, error) {
 	res := &CancelChatRes{
 		Ok: false,
@@ -385,7 +423,7 @@ func HandleCancelChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	return res, nil
 }
 
-func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+func HandleAcceptChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *AcceptChatReq) (*AcceptChatRes, error) {
 	res := &AcceptChatRes{}
 
@@ -438,7 +476,7 @@ func HandleAcceptChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	return res, nil
 }
 
-func HandleRejectChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+func HandleRejectChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *RejectChatReq) (*RejectChatRes, error) {
 	res := &RejectChatRes{
 		Ok: false,
@@ -474,7 +512,7 @@ func HandleRejectChat(ctx context.Context, h *Handler, socket *gws.Conn, clientD
 	return res, nil
 }
 
-func HandleEndChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData *ConnUser,
+func HandleEndChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *EndChatReq) (*EndChatRes, error) {
 	roomID, _ := strconv.Atoi(request.RoomID)
 	res := &EndChatRes{
@@ -517,6 +555,54 @@ func HandleEndChat(ctx context.Context, h *Handler, socket *gws.Conn, clientData
 	}
 
 	res.Ok = true
+	return res, nil
+}
+
+func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
+	request *RestoreCallReq) (*RestoreCallRes, error) {
+	res := &RestoreCallRes{}
+	// 从用户公钥, 获取用户当前状态: 是否在通话中. 是的话,重新生成token, 设置为online状态,恢复
+	// 无法恢复(房间不存在,房间已经结束) 返回false,用户需要发起新的呼叫请求
+
+	tRoom, err := h.DbClient.Room.Query().
+		//Where(room.IDEQ(int64(roomID))).
+		First(ctx)
+
+	if chat.IsNotFound(err) {
+		return nil, err
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	err = h.DbClient.Room.UpdateOne(tRoom).
+		SetState(room.StateEnded).
+		SetEndedAt(now).
+		Exec(ctx)
+
+	var peerPubKey string
+	if tRoom.Caller == clientData.Pubkey {
+		peerPubKey = tRoom.Callee
+	} else if tRoom.Callee == clientData.Pubkey {
+		peerPubKey = tRoom.Caller
+	}
+
+	if peerSock, exist := h.sessions.Load(peerPubKey); exist {
+		SendMsgToClient(peerSock, NotifyEndChat, EmptyMsgNotify{})
+	} else {
+		log.Info().Msg("peer client maybe not online")
+	}
+
+	res.Ok = true
+	return res, nil
+}
+
+func HandleSyncState(ctx context.Context, h *Handler, clientData *ConnUser,
+	request *SyncStateReq) (*SyncStateNotify, error) {
+	res := &SyncStateNotify{}
+	// 客户端发送ping消息, 服务器在pong消息中返回当前房间状态给客户端
 	return res, nil
 }
 
