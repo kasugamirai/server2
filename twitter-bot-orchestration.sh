@@ -2,7 +2,7 @@
 
 for (( ; ; ))
 do
-  ./swiss twt fetch-publish -c 6 \
+  ./swiss twt fetch-publish -c 10 \
         -r wss://freerelay.xyz \
         -r wss://relay.damus.io \
         -r wss://relayable.org \
@@ -17,6 +17,14 @@ do
         -u coser57900470 \
         -u coser_BOSS \
         -u HuarenNews \
+        -u SupFin \
+        -u CAPy9iUiGOJqqFG \
+        -u zcwzhy \
+        -u weibo_read  \
+        -u zhbl01      \
+        -u douban_one  \
+        -u Maoshen0407 \
+        -u bbyk666     \
         -u xinwendiaocha
 
   echo 'sleep for a while'
