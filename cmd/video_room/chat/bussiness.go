@@ -186,6 +186,8 @@ const (
 	NotifyRejectChat = "NotifyRejectCall"
 	NotifyCancelChat = "NotifyCancelCall"
 	NotifyEndChat    = "NotifyEndCall"
+
+	DefaultAvatarURL = "https://i.nostrimg.com/f1f4fa4b5c0e497e32bf8ce26a99c6214e665a5e773ace166c3f8a2abcef26bc/file.jpg"
 )
 
 // 交互的消息定义
@@ -201,11 +203,15 @@ type (
 	}
 
 	RestoreCallReq struct {
+		DisplayName string `json:"display_name" validate:"required" mod:"trim" form:"display_name"`
+		AvatarURL   string `json:"avatar_url" validate:"" form:"avatar_url"`
 	}
 
 	RestoreCallRes struct {
-		Ok     bool   `json:"ok"`
-		Reason string `json:"reason"`
+		Ok               bool   `json:"ok"`
+		Reason           string `json:"reason"`
+		TokenExpiredTime int64  `json:"token_expired_time"`
+		Token            string `json:"token"`
 	}
 
 	CreateChatReq struct {
@@ -222,7 +228,7 @@ type (
 		TokenExpiredTime int64  `json:"token_expired_time"`
 	}
 	CreateCallFailed struct {
-		Code   int    `json:"code" validate:"required, oneof=1 2 3"`
+		Code   int    `json:"code" validate:"required, oneof=0 1 2 3"`
 		Reason string `json:"reason" validate:""`
 		// 被叫通话中 已在其他设备通话中
 		ToastKey string `json:"toast_key" validate:"oneof=video_call_toast_on_call_block video_call_toast_device_block"`
@@ -309,12 +315,15 @@ type (
 
 func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *CreateChatReq) (*CreateChatRes, error) {
+	resp := &CreateChatRes{
+		Error: &CreateCallFailed{},
+	}
 
 	activeRoomList, err := h.DbClient.Room.Query().
 		Where(
 			room.Or(
-				room.CalleeIn(clientData.Pubkey, request.PeerPubkey),
 				room.CallerIn(clientData.Pubkey, request.PeerPubkey),
+				room.CalleeIn(clientData.Pubkey, request.PeerPubkey),
 			),
 			room.EndedAtIsNil(),
 			room.StateIn(room.StateCreated, room.StateStarted),
@@ -323,23 +332,18 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	if err != nil {
 		return nil, err
 	}
-	// TODO 检查 主叫 被叫 当前的状态
-	for _, activeRoom := range activeRoomList {
-		if activeRoom.State == room.StateCreated {
-			// 房间创建
-			if activeRoom.Caller == clientData.Pubkey {
-				// 断线重连
-			} else if activeRoom.Callee == clientData.Pubkey {
-				// 已经以被叫身份加入房间,必须先结束之前的,才能创建新的
-			}
-		} else if activeRoom.State == room.StateStarted {
-			// 房间已经开始
-			if activeRoom.Caller == clientData.Pubkey {
-				// 断线重连
-			} else if activeRoom.Callee == clientData.Pubkey {
-				// 已经以被叫身份加入房间,必须先结束之前的,才能创建新的
-			}
-		}
+	// 检查 主叫 被叫 当前的状态
+	status := CheckRoomUserState(activeRoomList, clientData.Pubkey, request.PeerPubkey)
+	switch status {
+	case UrsCallerNotAvailable:
+		resp.Error.Code = int(status)
+		resp.Error.ToastKey = "video_call_toast_device_block"
+		return resp, nil
+	case UrsCalleeNotAvailable:
+		resp.Error.Code = int(status)
+		resp.Error.ToastKey = "video_call_toast_on_call_block"
+		return resp, nil
+	case UrsAllOk:
 	}
 
 	// 常规流程
@@ -362,21 +366,20 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	expireTime := time.Now().Add(3 * time.Minute)
 	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
 	if request.AvatarURL == "" {
-		request.AvatarURL = "https://i.nostrimg.com/f1f4fa4b5c0e497e32bf8ce26a99c6214e665a5e773ace166c3f8a2abcef26bc/file.jpg"
+		request.AvatarURL = DefaultAvatarURL
 	}
 	userToken, err := BuildAllThinkerToken(roomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
 	if err != nil {
 		return nil, err
 	}
 
-	var res = &CreateChatRes{
-		Content: &CreateChatOk{
-			RoomID:           roomID,
-			Token:            userToken,
-			TokenExpiredTime: expireTime.Unix(),
-		},
+	resp.Error = nil
+	resp.Content = &CreateChatOk{
+		RoomID:           roomID,
+		Token:            userToken,
+		TokenExpiredTime: expireTime.Unix(),
 	}
-	return res, nil
+	return resp, nil
 }
 
 func HandleCancelChat(ctx context.Context, h *Handler, clientData *ConnUser,
@@ -387,18 +390,20 @@ func HandleCancelChat(ctx context.Context, h *Handler, clientData *ConnUser,
 
 	chatID, _ := strconv.Atoi(request.RoomID)
 
-	targetRoom, err := h.DbClient.Room.Query().Where(room.IDEQ(int64(chatID))).First(ctx)
+	targetRoom, err := h.DbClient.Room.Query().
+		Where(
+			// 直接严格检查当前房间状态是否可以取消
+			room.IDEQ(int64(chatID)),
+			room.StateEQ(room.StateCreated),
+			room.CallerEQ(clientData.Pubkey),
+			room.EndedAtIsNil(),
+		).
+		First(ctx)
 	if chat.IsNotFound(err) {
 		res.Reason = "target room not found"
 		return res, nil
 	} else if err != nil {
 		return nil, err
-	}
-	// 检查当前房间状态是否可以取消
-	if targetRoom.Caller != clientData.Pubkey || targetRoom.State != room.StateCreated ||
-		targetRoom.EndedAt != nil {
-		res.Reason = "invalid room state"
-		return res, nil
 	}
 
 	// 更新房间状态 为 已取消
@@ -411,8 +416,7 @@ func HandleCancelChat(ctx context.Context, h *Handler, clientData *ConnUser,
 		return nil, err
 	}
 	// 如果被叫方已经接入,但还处于等待状态(没有选择 加入 还是 拒绝), 通知📢被叫方呼叫已取消
-	peerSock, exist := h.sessions.Load(targetRoom.Callee)
-	if exist {
+	if peerSock, exist := h.sessions.Load(targetRoom.Callee); exist {
 		SendMsgToClient(peerSock, NotifyCancelChat, CancelChatNotify{
 			RoomID: request.RoomID,
 			Reason: request.Reason,
@@ -425,88 +429,94 @@ func HandleCancelChat(ctx context.Context, h *Handler, clientData *ConnUser,
 
 func HandleAcceptChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *AcceptChatReq) (*AcceptChatRes, error) {
-	res := &AcceptChatRes{}
+	// 处理所有错误情况的返回值
+	defaultCatchAllErrResp := &AcceptChatRes{
+		Error: &AcceptCallFailed{
+			Code:     1,
+			Reason:   "bad_request",
+			ToastKey: "video_call_toast_failed_to_create_call",
+		},
+	}
 
+	// room id是数字: 已经在请求参数校验中检查,所以这里跳过
 	roomID, _ := strconv.Atoi(request.RoomID)
 	tRoom, err := h.DbClient.Room.Query().
 		Where(room.IDEQ(int64(roomID)),
-			room.CalleeEQ(clientData.Pubkey),
+			// 直接在查询时严格检查各个条件
 			room.CallerEQ(request.PeerPubkey),
+			room.CalleeEQ(clientData.Pubkey),
+			room.StateEQ(room.StateCreated),
+			room.StartedAtIsNil(),
+			room.EndedAtIsNil(),
 		).
 		First(ctx)
 	if chat.IsNotFound(err) {
-		res.Error = &AcceptCallFailed{
-			Code:   2,
-			Reason: "bad_request",
-		}
-		return res, nil
-	}
-	if err != nil {
+		return defaultCatchAllErrResp, nil
+	} else if err != nil {
 		return nil, err
+	}
+	clientData.RoomID = int64(roomID)
+
+	// 通知主叫. 如果主叫不在线,按错误处理
+	if peerSock, exist := h.sessions.Load(tRoom.Caller); exist {
+		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
+	} else {
+		return defaultCatchAllErrResp, nil
 	}
 
 	// 参数有效后, 更新db状态
 	err = h.DbClient.Room.UpdateOne(tRoom).
 		SetState(room.StateStarted).
+		SetStartedAt(time.Now()).
 		Exec(ctx)
 	if err != nil {
 		return nil, err
-	}
-
-	clientData.RoomID = int64(roomID)
-
-	// 通知主叫 TODO 恰好主叫不在线,这种情况暂不处理
-	if peerSock, exist := h.sessions.Load(tRoom.Caller); exist {
-		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
-	} else {
-		log.Info().Msg("peer sock not found")
 	}
 
 	// 创建token
 	expireTime := time.Now().Add(3 * time.Minute)
 	if request.AvatarURL == "" {
-		request.AvatarURL = "https://i.nostrimg.com/f1f4fa4b5c0e497e32bf8ce26a99c6214e665a5e773ace166c3f8a2abcef26bc/file.jpg"
+		request.AvatarURL = DefaultAvatarURL
 	}
 	userToken, err := BuildAllThinkerToken(request.RoomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
-	res.Content = &AcceptCallOK{
+	defaultCatchAllErrResp.Error = nil
+	defaultCatchAllErrResp.Content = &AcceptCallOK{
 		TokenExpiredTime: expireTime.Unix(),
 		Token:            userToken,
 	}
 
-	return res, nil
+	return defaultCatchAllErrResp, nil
 }
 
 func HandleRejectChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *RejectChatReq) (*RejectChatRes, error) {
-	res := &RejectChatRes{
-		Ok: false,
-	}
+	res := &RejectChatRes{Ok: false}
 
 	roomID, _ := strconv.Atoi(request.RoomID)
 	tRoom, err := h.DbClient.Room.Query().
-		Where(room.IDEQ(int64(roomID)), room.CalleeEQ(clientData.Pubkey)).
+		Where(room.IDEQ(int64(roomID)),
+			room.CalleeEQ(clientData.Pubkey),
+		).
 		First(ctx)
 	if chat.IsNotFound(err) {
 		return res, nil
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, err
 	}
 
 	// 参数有效后, 更新db状态
 	err = h.DbClient.Room.UpdateOne(tRoom).
-		SetState(room.StateEnded).
+		SetState(room.StateRejected).
+		SetEndedAt(time.Now()).
 		Exec(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	// 通知主叫 TODO 恰好主叫不在线,这种情况暂不处理
-	peerSock, exist := h.sessions.Load(tRoom.Caller)
-	if exist {
+	if peerSock, exist := h.sessions.Load(tRoom.Caller); exist {
 		SendMsgToClient(peerSock, NotifyRejectChat, EmptyMsgNotify{})
 	}
-
 	// 创建token
 	res.Ok = true
 	return res, nil
@@ -524,14 +534,16 @@ func HandleEndChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	}
 
 	tRoom, err := h.DbClient.Room.Query().
-		Where(room.IDEQ(int64(roomID))).
+		Where(
+			room.IDEQ(int64(roomID)),
+			room.StateEQ(room.StateStarted),
+			room.StartedAtNotNil(),
+			room.EndedAtIsNil(),
+		).
 		First(ctx)
-
 	if chat.IsNotFound(err) {
-		return nil, err
-	}
-
-	if err != nil {
+		return res, nil
+	} else if err != nil {
 		return nil, err
 	}
 
@@ -565,37 +577,46 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 	// 无法恢复(房间不存在,房间已经结束) 返回false,用户需要发起新的呼叫请求
 
 	tRoom, err := h.DbClient.Room.Query().
-		//Where(room.IDEQ(int64(roomID))).
+		Where(
+			room.StateIn(room.StateCreated, room.StateStarted),
+			room.EndedAtIsNil(),
+			room.Or(
+				room.CallerEQ(clientData.Pubkey),
+				room.CalleeEQ(clientData.Pubkey),
+			),
+		).
 		First(ctx)
-
 	if chat.IsNotFound(err) {
+		return res, nil
+	} else if err != nil {
 		return nil, err
 	}
-
-	if err != nil {
-		return nil, err
-	}
-
-	now := time.Now()
-	err = h.DbClient.Room.UpdateOne(tRoom).
-		SetState(room.StateEnded).
-		SetEndedAt(now).
-		Exec(ctx)
 
 	var peerPubKey string
 	if tRoom.Caller == clientData.Pubkey {
 		peerPubKey = tRoom.Callee
-	} else if tRoom.Callee == clientData.Pubkey {
+	} else {
+		// tRoom.Callee == clientData.Pubkey
 		peerPubKey = tRoom.Caller
 	}
-
 	if peerSock, exist := h.sessions.Load(peerPubKey); exist {
-		SendMsgToClient(peerSock, NotifyEndChat, EmptyMsgNotify{})
-	} else {
-		log.Info().Msg("peer client maybe not online")
+		SendMsgToClient(peerSock, CmdSyncState, EmptyMsgNotify{})
 	}
+	expireTime := time.Now().Add(3 * time.Minute)
+	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
+	if request.AvatarURL == "" {
+		request.AvatarURL = DefaultAvatarURL
+	}
+	roomID := strconv.FormatInt(tRoom.ID, 10)
+	clientData.RoomID = tRoom.ID
 
+	userToken, err := BuildAllThinkerToken(roomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
+	if err != nil {
+		return nil, err
+	}
 	res.Ok = true
+	res.Token = userToken
+	res.TokenExpiredTime = expireTime.Unix()
 	return res, nil
 }
 

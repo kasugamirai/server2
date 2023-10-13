@@ -103,7 +103,8 @@ func (h *Handler) OnOpen(ws *gws.Conn) {
 	// 设置 读写超时时间, ping + 等待间隔
 	_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
 	log.Info().
-		Interface("wsc", ws).
+		Str("user", clientData.Pubkey).
+		Int64("room id", clientData.RoomID).
 		Msg("ws opened")
 }
 
@@ -169,16 +170,25 @@ func (h *Handler) OnClose(socket *gws.Conn, err error) {
 		h.sessions.Delete(clientData.Pubkey)
 	}
 	log.Info().
+		Str("user", clientData.Pubkey).
+		Int64("room id", clientData.RoomID).
 		Str("reason", err.Error()).
 		Msg("ws on close")
 }
 
 func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
-	log.Info().Msg("on ping")
+	clientData := MustGetUserInfo(socket)
+	if clientData != nil {
+		log.Info().
+			Str("user", clientData.Pubkey).
+			Int64("room id", clientData.RoomID).
+			Msg("on ping")
+	}
 
 	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
 		log.Err(err).Msg("Failed to set connection deadline")
 	}
+
 	// Send a Pong response.
 	if err := socket.WritePong([]byte("pong")); err != nil {
 		log.Err(err).Msg("Failed to send pong response")

@@ -15,12 +15,21 @@ func (Room) Fields() []ent.Field {
 		field.Int64("id").Unique().Comment("room auto inc id"),
 		field.String("caller").Comment("主叫 pubkey"),
 		field.String("callee").Comment("被叫 pubkey"),
-		field.Enum("state").
-			Values("Created", "Started", "Cancelled", "Ended").
-			Default("Created").
-			Comment("房间状态"),
 		field.Time("created_at").Comment("房间创建时间"),
-		field.Time("ended_at").Nillable().Optional().Comment("房间结束时间"),
+
+		field.Enum("state").
+			Values("Created", "Started", "Ended",
+				"Cancelled", "Rejected").
+			Default("Created").
+			Comment(`房间状态:
+	- 创建: 主叫发起通话后的初始状态
+	- 开始: 创建后 被叫接听,进入开始
+	- 结束: 开始状态后, 网络异常 或者双方 任意一方主动结束后, 正常结束
+	- 取消: 创建后 主叫在接听前取消, 进入取消, 结束;
+	- 拒绝: 创建后, 被叫拒绝接听,或者超时未接听, 算作拒绝状态. 结束.
+`),
+		field.Time("started_at").Nillable().Optional().Comment("接通时间"),
+		field.Time("ended_at").Nillable().Optional().Comment("通话结束时间. 通话结束和取消/拒绝结束都使用此字段"),
 	}
 }
 

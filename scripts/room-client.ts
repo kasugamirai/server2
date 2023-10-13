@@ -1,14 +1,14 @@
 const Cmd = {
-    CmdCreateChat: "CreateChat",
-    CmdAcceptChat: "AcceptChat",
-    CmdRejectChat: "RejectChat",
-    CmdCancelChat: "CancelChat",
-    CmdEndChat: "EndChat",
+    CmdCreateChat: "CreateCall",
+    CmdAcceptChat: "AcceptCall",
+    CmdRejectChat: "RejectCall",
+    CmdCancelChat: "CancelCall",
+    CmdEndChat: "EndCall",
 
-    NotifyAcceptChat: "NotifyAcceptChat",
-    NotifyRejectChat: "NotifyRejectChat",
-    NotifyCancelChat: "NotifyCancelChat",
-    NotifyEndChat: "NotifyEndChat",
+    NotifyAcceptChat: "NotifyAcceptCall",
+    NotifyRejectChat: "NotifyRejectCall",
+    NotifyCancelChat: "NotifyCancelCall",
+    NotifyEndChat: "NotifyEndCall",
 }
 
 const apiPath = 'ws://localhost:8050/ws'
@@ -28,6 +28,7 @@ sp.append('sign', 'YWJjZGUK')
 // sp.append('call_type', 'caller')
 
 const wrapReq = (cmd: string, request: object): string => {
+    console.info('sending msg: ', cmd, request)
     return JSON.stringify([cmd, JSON.stringify(request)])
 }
 
@@ -54,7 +55,7 @@ wscAlice.addEventListener('open', ev => {
 })
 
 const shareState = {
-    roomID: '',
+    roomID: undefined,
     aliceToken: '',
     bobToken: '',
 }
@@ -62,9 +63,9 @@ const shareState = {
 wscAlice.addEventListener('message', ev => {
     const resp = JSON.parse(ev.data)
     console.log('on alice msg: ', resp)
-    if (resp.cmd === Cmd.CmdCreateChat) {
-        shareState.roomID = resp.data.room_id
-        shareState.aliceToken = resp.data.token
+    if (resp.cmd === Cmd.CmdCreateChat && resp.data.content != null ) {
+        shareState.roomID = resp.data.content.room_id
+        shareState.aliceToken = resp.data.content.token
     }
 })
 wscAlice.addEventListener('error', ev => {
@@ -88,13 +89,16 @@ setTimeout(() => {
     const wscBob = new WebSocket(wsURLBob)
     wscBob.addEventListener('open', ev => {
         console.log('bob wsc open ok:', ev.type)
-        if (shareState.roomID !== '') {
+        if (shareState.roomID !== undefined) {
             wscBob.send(wrapReq(Cmd.CmdAcceptChat, {
                 room_id: shareState.roomID,
                 display_name: 'bob',
                 avatar_url: 'https://nostr.how/images/nostrich-150.webp',
                 peer_pubkey: AlicePubKey,
             }))
+        } else {
+            wscBob.close()
+            return
         }
         const tid = setInterval(() => {
             if (wscBob.readyState === WebSocket.OPEN) {
