@@ -4,6 +4,7 @@ import (
 	"freefrom.space/nobot/chat"
 	"freefrom.space/nobot/chat/room"
 	"github.com/stretchr/testify/assert"
+	"github.com/wagslane/go-tinytime"
 
 	//"gopkg.in/go-playground/assert.v1"
 	"testing"
@@ -21,6 +22,11 @@ func TestTimestamp(t *testing.T) {
 	//       1697088553
 	// unix: 1697002301, milli: 1697002301218, nano: 1697002301218633000, micro: 1697002301218633
 	t.Logf("unix: %d, milli: %d, nano: %d, micro: %d\n", t1, t2, t3, t4)
+	ttNow1 := tinytime.New(uint32(now.Unix()))
+	ttNow2, _ := tinytime.FromTime(now)
+	ttNow3 := tinytime.Now()
+	// all equal
+	t.Logf("unix: %d, milli: %d, nano: %d\n", ttNow1, ttNow2, ttNow3)
 }
 
 func TestJwt2(t *testing.T) {

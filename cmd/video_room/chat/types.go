@@ -11,18 +11,12 @@ import (
 	"github.com/go-playground/mold/v4/modifiers"
 	"github.com/go-playground/validator/v10"
 	"github.com/rs/zerolog"
+	tt "github.com/wagslane/go-tinytime"
 	"net/http"
+	"sync"
 )
 
 type (
-	// Room represents a video chat room
-	Room struct {
-		RoomID string `json:"roomID"`
-		Caller string `json:"caller"` // The user who created the room
-		Callee string `json:"callee"` // The user who joined the room
-		State  string `json:"state"`  // Can be "open", "closed"
-	}
-
 	Config struct {
 		AppMode   string
 		DbURL     string
@@ -34,11 +28,27 @@ type (
 	}
 
 	ConnUser struct {
+		// ws连接时的基础信息
 		Pubkey    string `validate:"required,hexadecimal,len=64" form:"pubkey"`
 		TimeStamp int64  `validate:"required,gt=0" form:"timestamp"`
 		Sign      string `validate:"required,base64" form:"sign"`
 
-		RoomID int64 `form:"-"`
+		// 运行时状态
+
+		// 创建/加入房间后的 room id.
+		ConnectedAt tt.TinyTime       // ws连接时间
+		RoomState   *RuntimeRoomState `form:"-"` // 主叫创建房间时初始化此字段,被叫加入房间后,使用主叫创建的
+	}
+
+	RuntimeRoomState struct {
+		mu                sync.RWMutex
+		RoomID            int64       `form:"-"`
+		CallerWsOpen      bool        // 主叫是否在线( 以 on open/close消息为准,设置更新)
+		CalleeWsOpen      bool        // 被叫
+		CreatedAt         tt.TinyTime // (主叫)房间创建时间
+		StartedAt         tt.TinyTime // 被叫接听,通话开始时间
+		CallerLastMsgTime tt.TinyTime // 主叫最新 网络消息活动时间
+		CalleeLastMsgTime tt.TinyTime // 被叫最新 网络消息活动时间
 	}
 )
 
@@ -98,11 +108,42 @@ func (req *ConnUser) Verify() bool {
 	return true
 }
 
-func NewRoom(roomID string, caller string, callee string) *Room {
-	return &Room{
-		RoomID: roomID,
-		Caller: caller,
-		Callee: callee,
-		State:  "open",
+func (rrs *RuntimeRoomState) CreateRoom(roomID int64, now uint32) {
+	if rrs == nil {
+		return
 	}
+	rrs.mu.Lock()
+	defer rrs.mu.Unlock()
+	rrs.RoomID = roomID
+	rrs.CallerWsOpen = true
+	rrs.CreatedAt = tt.New(now)
+}
+
+func (rrs *RuntimeRoomState) JoinRoom() {
+	if rrs == nil {
+		return
+	}
+	rrs.mu.Lock()
+	defer rrs.mu.Unlock()
+	rrs.StartedAt = tt.Now()
+	rrs.CalleeWsOpen = true
+}
+
+func (rrs *RuntimeRoomState) UpdateCallerPingTime() {
+	if rrs == nil {
+		return
+	}
+	rrs.mu.Lock()
+	defer rrs.mu.Unlock()
+	rrs.StartedAt = tt.Now()
+	rrs.CalleeWsOpen = true
+}
+
+func (rrs *RuntimeRoomState) UpdateCalleePingTime() {
+	if rrs == nil {
+		return
+	}
+	rrs.mu.Lock()
+	defer rrs.mu.Unlock()
+	rrs.CalleeWsOpen = true
 }

@@ -6,6 +6,7 @@ import (
 	"freefrom.space/nobot/chat"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
+	tt "github.com/wagslane/go-tinytime"
 	"net/http"
 	"time"
 )
@@ -16,7 +17,6 @@ type (
 		sessions *gws.ConcurrentMap[string, *gws.Conn]
 
 		// 房间状态 当前只在db中维护更新
-		//activeRooms *gws.ConcurrentMap[string, Room]
 		DbClient *chat.Client
 	}
 	WsServer struct {
@@ -72,6 +72,7 @@ func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 				Msg("Verification failed for pubkey")
 			return false
 		}
+		connUser.ConnectedAt = tt.Now()
 
 		session.Store(WsSessionKeyClientID, connUser)
 		return true
@@ -101,10 +102,10 @@ func (h *Handler) OnOpen(ws *gws.Conn) {
 	h.sessions.Store(clientData.Pubkey, ws)
 
 	// 设置 读写超时时间, ping + 等待间隔
-	_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
+	//_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
 	log.Info().
 		Str("user", clientData.Pubkey).
-		Int64("room id", clientData.RoomID).
+		Bool("room ?", clientData.RoomState != nil).
 		Msg("ws opened")
 }
 
@@ -135,7 +136,8 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 
 	// TODO handle timeout here
 	ctx := context.Background()
-	resp, err := HandleRequest(ctx, h, socket, strList[0], strList[1])
+	clientData := MustGetUserInfo(socket)
+	resp, err := HandleRequest(ctx, h, clientData, strList[0], strList[1])
 	if err == nil {
 		if err := socket.WriteMessage(message.Opcode, resp); err == nil {
 			log.Debug().
@@ -159,7 +161,7 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		}
 		err = socket.WriteMessage(message.Opcode, errResp)
 		if err != nil {
-			log.Debug().Err(err).Msg("write msg failed")
+			log.Err(err).Msg("write msg failed")
 		}
 	}
 }
@@ -171,7 +173,6 @@ func (h *Handler) OnClose(socket *gws.Conn, err error) {
 	}
 	log.Info().
 		Str("user", clientData.Pubkey).
-		Int64("room id", clientData.RoomID).
 		Str("reason", err.Error()).
 		Msg("ws on close")
 }
@@ -181,7 +182,6 @@ func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 	if clientData != nil {
 		log.Info().
 			Str("user", clientData.Pubkey).
-			Int64("room id", clientData.RoomID).
 			Msg("on ping")
 	}
 
@@ -193,12 +193,30 @@ func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 	if err := socket.WritePong([]byte("pong")); err != nil {
 		log.Err(err).Msg("Failed to send pong response")
 	}
+	ctx := context.Background()
+	req := &SyncStateReq{}
+	if resp, err := HandleSyncState(ctx, h, clientData, req); err == nil {
+		var wsResp = WsResponse{
+			Cmd: CmdSyncState,
+			Ok:  false,
+		}
+		wsResp.Data = resp
+		wsResp.Ok = true
+		respBuf, err := json.Marshal(wsResp)
+		if err != nil {
+			log.Err(err).Msg("response json marshal error")
+			return
+		}
+		err = socket.WriteMessage(gws.OpcodeText, respBuf)
+		if err != nil {
+			log.Err(err).Msg("write msg failed")
+		}
+	}
 }
 
 func (h *Handler) OnPong(socket *gws.Conn, payload []byte) {
 	log.Info().Msg("on pong")
-	// Reset the connection deadline.
-	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
-		log.Err(err).Msg("Failed to set connection deadline")
-	}
+	//if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
+	//	log.Err(err).Msg("Failed to set connection deadline")
+	//}
 }

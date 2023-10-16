@@ -42,6 +42,7 @@ require (
 	github.com/stretchr/testify v1.8.4
 	github.com/urfave/cli/v2 v2.25.7
 	github.com/vektah/gqlparser/v2 v2.5.10
+	github.com/wagslane/go-tinytime v0.0.2
 	github.com/yuin/goldmark v1.5.6
 	go.opentelemetry.io/otel v1.19.0
 	go.opentelemetry.io/otel/metric v1.19.0

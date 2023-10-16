@@ -10,6 +10,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
+	tt "github.com/wagslane/go-tinytime"
 	"strconv"
 	"time"
 )
@@ -40,13 +41,12 @@ func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
 	}
 }
 
-func HandleRequest(ctx context.Context, h *Handler, socket *gws.Conn, cmd, msg string) ([]byte, error) {
+func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, msg string) ([]byte, error) {
 	log.Debug().
 		Str("cmd", cmd).
 		Str("msg", msg).
 		Msg("on msg")
 
-	clientData := MustGetUserInfo(socket)
 	var wsResp = WsResponse{
 		Cmd: cmd,
 		Ok:  false,
@@ -295,12 +295,14 @@ type (
 	}
 
 	SyncStateNotify struct {
-		CallerLastActive int32 `json:"caller_last_active"` // 主叫上次活动时间. 单位:秒数
-		CalleeLastActive int32 `json:"callee_last_active"` // 被叫上次活动时间. 单位:秒数
-		CreatedTick      int32 `json:"created_tick"`       // 房间创建好之后开始的秒数
-		StartedTick      int32 `json:"started_tick"`       // 被叫接听后开始的秒数
-		//PeerStatus     string `json:"peer_status" validate:"oneof=ready busy in_call"`
-		//Status         string `json:"status" validate:"oneof=ready in_call "`
+		CallerPingTime int32 `json:"caller_ping_time"` // 主叫上次活动时间. 单位:秒数
+		CalleePingTime int32 `json:"callee_ping_time"` // 被叫上次活动时间. 单位:秒数
+
+		// 被叫ws连接成功后,回答 accept/reject之前的时间. 接通后此值不再变化
+		CalleeWaitingTime int32 `json:"callee_waiting_time"` // 被叫等待接听的时间.
+		CreatedTick       int32 `json:"created_tick"`        // 房间创建好之后开始的秒数
+		// 为0时表示被叫还没有接听,正在等待接听(或者被叫拒绝,主叫取消)
+		StartedTick int32 `json:"started_tick"` // 被叫接听后开始的秒数
 	}
 
 	EmptyMsgNotify struct {
@@ -313,8 +315,14 @@ type (
 	}
 )
 
-func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
+func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 	request *CreateChatReq) (*CreateChatRes, error) {
+
+	// 被叫不能是自己
+	if clientState.Pubkey == request.PeerPubkey {
+		return nil, ErrBadRequestValidate
+	}
+
 	resp := &CreateChatRes{
 		Error: &CreateCallFailed{},
 	}
@@ -322,8 +330,8 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	activeRoomList, err := h.DbClient.Room.Query().
 		Where(
 			room.Or(
-				room.CallerIn(clientData.Pubkey, request.PeerPubkey),
-				room.CalleeIn(clientData.Pubkey, request.PeerPubkey),
+				room.CallerIn(clientState.Pubkey, request.PeerPubkey),
+				room.CalleeIn(clientState.Pubkey, request.PeerPubkey),
 			),
 			room.EndedAtIsNil(),
 			room.StateIn(room.StateCreated, room.StateStarted),
@@ -333,7 +341,7 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
 		return nil, err
 	}
 	// 检查 主叫 被叫 当前的状态
-	status := CheckRoomUserState(activeRoomList, clientData.Pubkey, request.PeerPubkey)
+	status := CheckRoomUserState(activeRoomList, clientState.Pubkey, request.PeerPubkey)
 	switch status {
 	case UrsCallerNotAvailable:
 		resp.Error.Code = int(status)
@@ -349,7 +357,7 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	// 常规流程
 	createdTime := time.Now()
 	newRoom, err := h.DbClient.Room.Create().
-		SetCaller(clientData.Pubkey).
+		SetCaller(clientState.Pubkey).
 		SetCallee(request.PeerPubkey).
 		SetState(room.StateCreated).
 		SetCreatedAt(createdTime).
@@ -360,18 +368,21 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	}
 
 	roomID := strconv.FormatInt(newRoom.ID, 10)
-	clientData.RoomID = newRoom.ID
 
 	// 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
-	expireTime := time.Now().Add(3 * time.Minute)
+	now := time.Now()
+	expireTime := now.Add(3 * time.Minute)
 	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
 	if request.AvatarURL == "" {
 		request.AvatarURL = DefaultAvatarURL
 	}
-	userToken, err := BuildAllThinkerToken(roomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
+	userToken, err := BuildAllThinkerToken(roomID, clientState, request.DisplayName, request.AvatarURL, expireTime)
 	if err != nil {
 		return nil, err
 	}
+
+	clientState.RoomState = &RuntimeRoomState{}
+	clientState.RoomState.CreateRoom(newRoom.ID, uint32(createdTime.Unix()))
 
 	resp.Error = nil
 	resp.Content = &CreateChatOk{
@@ -392,7 +403,7 @@ func HandleCancelChat(ctx context.Context, h *Handler, clientData *ConnUser,
 
 	targetRoom, err := h.DbClient.Room.Query().
 		Where(
-			// 直接严格检查当前房间状态是否可以取消
+			// 直接严格检查当前房间 状态是否可以取消
 			room.IDEQ(int64(chatID)),
 			room.StateEQ(room.StateCreated),
 			room.CallerEQ(clientData.Pubkey),
@@ -455,10 +466,13 @@ func HandleAcceptChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	} else if err != nil {
 		return nil, err
 	}
-	clientData.RoomID = int64(roomID)
 
 	// 通知主叫. 如果主叫不在线,按错误处理
 	if peerSock, exist := h.sessions.Load(tRoom.Caller); exist {
+		peerClientData := MustGetUserInfo(peerSock)
+		rs := peerClientData.RoomState
+		rs.JoinRoom()
+		clientData.RoomState = rs
 		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
 	} else {
 		return defaultCatchAllErrResp, nil
@@ -529,7 +543,7 @@ func HandleEndChat(ctx context.Context, h *Handler, clientData *ConnUser,
 		Ok: false,
 	}
 
-	if clientData.RoomID != int64(roomID) {
+	if clientData.RoomState == nil || clientData.RoomState.RoomID != int64(roomID) {
 		return res, nil
 	}
 
@@ -608,11 +622,19 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 		request.AvatarURL = DefaultAvatarURL
 	}
 	roomID := strconv.FormatInt(tRoom.ID, 10)
-	clientData.RoomID = tRoom.ID
 
 	userToken, err := BuildAllThinkerToken(roomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
 	if err != nil {
 		return nil, err
+	}
+	clientData.RoomState = &RuntimeRoomState{
+		RoomID:            tRoom.ID,
+		CallerWsOpen:      false,
+		CalleeWsOpen:      false,
+		CreatedAt:         tt.TinyTime{},
+		StartedAt:         tt.TinyTime{},
+		CallerLastMsgTime: tt.TinyTime{},
+		CalleeLastMsgTime: tt.TinyTime{},
 	}
 	res.Ok = true
 	res.Token = userToken
@@ -653,7 +675,7 @@ func BuildAllThinkerToken(roomID string, connUser *ConnUser, name, avatar string
 				"id":           connUser.Pubkey, // 用户ID，即用户唯一标志符，可自定义
 				"name":         name,
 				"avatar":       avatar,
-				"meetRoomRole": "1", // 用户角色：1主持人 2成员，可自定义
+				"meetRoomRole": "1", // 用户角色：1 主持人 2 成员，可自定义
 			},
 		},
 		"room": roomID,
