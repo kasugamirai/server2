@@ -6,7 +6,6 @@ import (
 	"freefrom.space/nobot/chat"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
-	tt "github.com/wagslane/go-tinytime"
 	"net/http"
 	"time"
 )
@@ -72,7 +71,7 @@ func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 				Msg("Verification failed for pubkey")
 			return false
 		}
-		connUser.ConnectedAt = tt.Now()
+		connUser.Init()
 
 		session.Store(WsSessionKeyClientID, connUser)
 		return true
@@ -137,6 +136,9 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 	// TODO handle timeout here
 	ctx := context.Background()
 	clientData := MustGetUserInfo(socket)
+
+	clientData.UpdateActiveTime()
+
 	resp, err := HandleRequest(ctx, h, clientData, strList[0], strList[1])
 	if err == nil {
 		if err := socket.WriteMessage(message.Opcode, resp); err == nil {
@@ -169,6 +171,7 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 func (h *Handler) OnClose(socket *gws.Conn, err error) {
 	clientData := MustGetUserInfo(socket)
 	if clientData != nil {
+		clientData.OffLine()
 		h.sessions.Delete(clientData.Pubkey)
 	}
 	log.Info().
@@ -185,6 +188,8 @@ func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 			Msg("on ping")
 	}
 
+	clientData.UpdateActiveTime()
+
 	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
 		log.Err(err).Msg("Failed to set connection deadline")
 	}
@@ -195,6 +200,7 @@ func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 	}
 	ctx := context.Background()
 	req := &SyncStateReq{}
+
 	if resp, err := HandleSyncState(ctx, h, clientData, req); err == nil {
 		var wsResp = WsResponse{
 			Cmd: CmdSyncState,
@@ -215,8 +221,7 @@ func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 }
 
 func (h *Handler) OnPong(socket *gws.Conn, payload []byte) {
-	log.Info().Msg("on pong")
-	//if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
-	//	log.Err(err).Msg("Failed to set connection deadline")
-	//}
+	log.Debug().Msg("on pong")
+	clientData := MustGetUserInfo(socket)
+	clientData.UpdateActiveTime()
 }

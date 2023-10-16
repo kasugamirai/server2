@@ -21,6 +21,7 @@ var (
 	ErrHandleCmdFailed      = errors.New("ws handle request: handle cmd failed")
 	ErrResponseEncode       = errors.New("ws handle request: response encode failed")
 	ErrUnknownCmd           = errors.New("ws handle request: unknown cmd")
+	ErrExceptionState       = errors.New("ws handle request: exeception state")
 )
 
 func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
@@ -297,12 +298,14 @@ type (
 	SyncStateNotify struct {
 		CallerPingTime int32 `json:"caller_ping_time"` // 主叫上次活动时间. 单位:秒数
 		CalleePingTime int32 `json:"callee_ping_time"` // 被叫上次活动时间. 单位:秒数
+		CallerOnline   bool  `json:"caller_online"`
+		CalleeOnline   bool  `json:"callee_online"`
 
 		// 被叫ws连接成功后,回答 accept/reject之前的时间. 接通后此值不再变化
-		CalleeWaitingTime int32 `json:"callee_waiting_time"` // 被叫等待接听的时间.
-		CreatedTick       int32 `json:"created_tick"`        // 房间创建好之后开始的秒数
+		//CalleeWaitingTime int32 `json:"callee_waiting_time"` // 被叫等待接听的时间.
+		//CreatedTick       int32 `json:"created_tick"`        // 房间创建好之后开始的秒数
 		// 为0时表示被叫还没有接听,正在等待接听(或者被叫拒绝,主叫取消)
-		StartedTick int32 `json:"started_tick"` // 被叫接听后开始的秒数
+		//StartedTick int32 `json:"started_tick"` // 被叫接听后开始的秒数
 	}
 
 	EmptyMsgNotify struct {
@@ -370,8 +373,7 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 	roomID := strconv.FormatInt(newRoom.ID, 10)
 
 	// 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
-	now := time.Now()
-	expireTime := now.Add(3 * time.Minute)
+	expireTime := createdTime.Add(3 * time.Minute)
 	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
 	if request.AvatarURL == "" {
 		request.AvatarURL = DefaultAvatarURL
@@ -381,8 +383,7 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 		return nil, err
 	}
 
-	clientState.RoomState = &RuntimeRoomState{}
-	clientState.RoomState.CreateRoom(newRoom.ID, uint32(createdTime.Unix()))
+	clientState.SetAsCaller(newRoom.ID, uint32(createdTime.Unix()))
 
 	resp.Error = nil
 	resp.Content = &CreateChatOk{
@@ -470,9 +471,7 @@ func HandleAcceptChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	// 通知主叫. 如果主叫不在线,按错误处理
 	if peerSock, exist := h.sessions.Load(tRoom.Caller); exist {
 		peerClientData := MustGetUserInfo(peerSock)
-		rs := peerClientData.RoomState
-		rs.JoinRoom()
-		clientData.RoomState = rs
+		clientData.SetAsCallee(peerClientData.RoomState)
 		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
 	} else {
 		return defaultCatchAllErrResp, nil
@@ -644,9 +643,8 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 
 func HandleSyncState(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *SyncStateReq) (*SyncStateNotify, error) {
-	res := &SyncStateNotify{}
 	// 客户端发送ping消息, 服务器在pong消息中返回当前房间状态给客户端
-	return res, nil
+	return clientData.BuildRoomState(), nil
 }
 
 var (

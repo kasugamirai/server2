@@ -16,7 +16,15 @@ import (
 	"sync"
 )
 
+const (
+	CallRoleUnknown CallRole = 1
+	CallRoleCaller  CallRole = 2
+	CallRoleCallee  CallRole = 3
+)
+
 type (
+	CallRole int
+
 	Config struct {
 		AppMode   string
 		DbURL     string
@@ -37,11 +45,13 @@ type (
 
 		// 创建/加入房间后的 room id.
 		ConnectedAt tt.TinyTime       // ws连接时间
+		Role        CallRole          // 是否为主叫
 		RoomState   *RuntimeRoomState `form:"-"` // 主叫创建房间时初始化此字段,被叫加入房间后,使用主叫创建的
 	}
 
 	RuntimeRoomState struct {
-		mu                sync.RWMutex
+		mu sync.RWMutex
+
 		RoomID            int64       `form:"-"`
 		CallerWsOpen      bool        // 主叫是否在线( 以 on open/close消息为准,设置更新)
 		CalleeWsOpen      bool        // 被叫
@@ -63,7 +73,9 @@ const (
 )
 
 func decodeConnUser(r *http.Request) (*ConnUser, error) {
-	req := &ConnUser{}
+	req := &ConnUser{
+		Role: CallRoleUnknown,
+	}
 	queryValues := r.URL.Query()
 
 	if err := formDecoder.Decode(req, queryValues); err != nil {
@@ -104,8 +116,53 @@ func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, err
 	return sig.Verify(h[:], pubkey), nil
 }
 
-func (req *ConnUser) Verify() bool {
+func (cu *ConnUser) Init() {
+	cu.Role = CallRoleUnknown
+	cu.ConnectedAt = tt.Now()
+}
+
+func (cu *ConnUser) Verify() bool {
 	return true
+}
+
+func (cu *ConnUser) SetAsCaller(roomID int64, now uint32) {
+	cu.Role = CallRoleCaller
+	cu.RoomState = &RuntimeRoomState{}
+	cu.RoomState.CreateRoom(roomID, now)
+}
+
+func (cu *ConnUser) SetAsCallee(rrs *RuntimeRoomState) {
+	cu.Role = CallRoleCallee
+	rrs.JoinRoom()
+	cu.RoomState = rrs
+}
+
+func (cu *ConnUser) OffLine() {
+	cu.RoomState.OffLine(cu.Role)
+}
+
+func (cu *ConnUser) UpdateActiveTime() {
+	if cu.Role == CallRoleCaller {
+		cu.RoomState.UpdateCallerPingTime()
+	} else if cu.Role == CallRoleCallee {
+		cu.RoomState.UpdateCalleePingTime()
+	}
+}
+
+var (
+	emptySyncState = &SyncStateNotify{
+		CallerPingTime: 0,
+		CalleePingTime: 0,
+		CallerOnline:   false,
+		CalleeOnline:   false,
+	}
+)
+
+func (cu *ConnUser) BuildRoomState() *SyncStateNotify {
+	if cu.Role == CallRoleUnknown {
+		return emptySyncState
+	}
+	return cu.RoomState.BuildRoomState()
 }
 
 func (rrs *RuntimeRoomState) CreateRoom(roomID int64, now uint32) {
@@ -114,9 +171,13 @@ func (rrs *RuntimeRoomState) CreateRoom(roomID int64, now uint32) {
 	}
 	rrs.mu.Lock()
 	defer rrs.mu.Unlock()
+
 	rrs.RoomID = roomID
 	rrs.CallerWsOpen = true
-	rrs.CreatedAt = tt.New(now)
+
+	t := tt.New(now)
+	rrs.CreatedAt = t
+	rrs.CallerLastMsgTime = t
 }
 
 func (rrs *RuntimeRoomState) JoinRoom() {
@@ -125,7 +186,10 @@ func (rrs *RuntimeRoomState) JoinRoom() {
 	}
 	rrs.mu.Lock()
 	defer rrs.mu.Unlock()
-	rrs.StartedAt = tt.Now()
+
+	now := tt.Now()
+	rrs.StartedAt = now
+	rrs.CalleeLastMsgTime = now
 	rrs.CalleeWsOpen = true
 }
 
@@ -135,8 +199,8 @@ func (rrs *RuntimeRoomState) UpdateCallerPingTime() {
 	}
 	rrs.mu.Lock()
 	defer rrs.mu.Unlock()
-	rrs.StartedAt = tt.Now()
-	rrs.CalleeWsOpen = true
+
+	rrs.CallerLastMsgTime = tt.Now()
 }
 
 func (rrs *RuntimeRoomState) UpdateCalleePingTime() {
@@ -145,5 +209,44 @@ func (rrs *RuntimeRoomState) UpdateCalleePingTime() {
 	}
 	rrs.mu.Lock()
 	defer rrs.mu.Unlock()
-	rrs.CalleeWsOpen = true
+
+	rrs.CalleeLastMsgTime = tt.Now()
+}
+
+func (rrs *RuntimeRoomState) OffLine(role CallRole) {
+	if rrs == nil {
+		return
+	}
+	rrs.mu.Lock()
+	defer rrs.mu.Unlock()
+
+	if role == CallRoleCaller {
+		rrs.CallerWsOpen = false
+	} else if role == CallRoleCallee {
+		rrs.CalleeWsOpen = false
+	}
+}
+
+func (rrs *RuntimeRoomState) BuildRoomState() *SyncStateNotify {
+	if rrs == nil {
+		return nil
+	}
+	rrs.mu.RLock()
+	defer rrs.mu.RUnlock()
+
+	now := tt.Now()
+
+	resp := &SyncStateNotify{
+		CallerOnline: rrs.CallerWsOpen,
+		CalleeOnline: rrs.CalleeWsOpen,
+	}
+	if resp.CallerOnline {
+		// TODO 去掉 转换到time.Time的操作
+		resp.CallerPingTime = int32(now.Sub(rrs.CallerLastMsgTime).Seconds())
+	}
+	if resp.CalleeOnline {
+		resp.CalleePingTime = int32(now.Sub(rrs.CalleeLastMsgTime).Seconds())
+	}
+
+	return resp
 }
