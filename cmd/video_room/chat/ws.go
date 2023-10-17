@@ -203,18 +203,16 @@ func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 
 	if resp, err := HandleSyncState(ctx, h, clientData, req); err == nil {
 		var wsResp = WsResponse{
-			Cmd: CmdSyncState,
-			Ok:  false,
+			Cmd:  CmdSyncState,
+			Ok:   true,
+			Data: resp,
 		}
-		wsResp.Data = resp
-		wsResp.Ok = true
 		respBuf, err := json.Marshal(wsResp)
 		if err != nil {
 			log.Err(err).Msg("response json marshal error")
 			return
 		}
-		err = socket.WriteMessage(gws.OpcodeText, respBuf)
-		if err != nil {
+		if err = socket.WriteMessage(gws.OpcodeText, respBuf); err != nil {
 			log.Err(err).Msg("write msg failed")
 		}
 	}

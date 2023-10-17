@@ -11,9 +11,9 @@ import (
 	"github.com/go-playground/mold/v4/modifiers"
 	"github.com/go-playground/validator/v10"
 	"github.com/rs/zerolog"
-	tt "github.com/wagslane/go-tinytime"
 	"net/http"
 	"sync"
+	"time"
 )
 
 const (
@@ -44,21 +44,21 @@ type (
 		// 运行时状态
 
 		// 创建/加入房间后的 room id.
-		ConnectedAt tt.TinyTime       // ws连接时间
-		Role        CallRole          // 是否为主叫
+		ConnectedAt time.Time         `form:"-"` // ws连接时间
+		Role        CallRole          `form:"-"` // 是否为主叫
 		RoomState   *RuntimeRoomState `form:"-"` // 主叫创建房间时初始化此字段,被叫加入房间后,使用主叫创建的
 	}
 
 	RuntimeRoomState struct {
 		mu sync.RWMutex
 
-		RoomID            int64       `form:"-"`
-		CallerWsOpen      bool        // 主叫是否在线( 以 on open/close消息为准,设置更新)
-		CalleeWsOpen      bool        // 被叫
-		CreatedAt         tt.TinyTime // (主叫)房间创建时间
-		StartedAt         tt.TinyTime // 被叫接听,通话开始时间
-		CallerLastMsgTime tt.TinyTime // 主叫最新 网络消息活动时间
-		CalleeLastMsgTime tt.TinyTime // 被叫最新 网络消息活动时间
+		RoomID            int64
+		CallerWsOpen      bool      // 主叫是否在线( 以 on open/close消息为准,设置更新)
+		CalleeWsOpen      bool      // 被叫
+		CreatedAt         time.Time // (主叫)房间创建时间
+		StartedAt         time.Time // 被叫接听,通话开始时间
+		CallerLastMsgTime time.Time // 主叫最新 网络消息活动时间
+		CalleeLastMsgTime time.Time // 被叫最新 网络消息活动时间
 	}
 )
 
@@ -118,14 +118,14 @@ func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, err
 
 func (cu *ConnUser) Init() {
 	cu.Role = CallRoleUnknown
-	cu.ConnectedAt = tt.Now()
+	cu.ConnectedAt = time.Now()
 }
 
 func (cu *ConnUser) Verify() bool {
 	return true
 }
 
-func (cu *ConnUser) SetAsCaller(roomID int64, now uint32) {
+func (cu *ConnUser) SetAsCaller(roomID int64, now *time.Time) {
 	cu.Role = CallRoleCaller
 	cu.RoomState = &RuntimeRoomState{}
 	cu.RoomState.CreateRoom(roomID, now)
@@ -150,12 +150,7 @@ func (cu *ConnUser) UpdateActiveTime() {
 }
 
 var (
-	emptySyncState = &SyncStateNotify{
-		CallerPingTime: 0,
-		CalleePingTime: 0,
-		CallerOnline:   false,
-		CalleeOnline:   false,
-	}
+	emptySyncState = &SyncStateNotify{}
 )
 
 func (cu *ConnUser) BuildRoomState() *SyncStateNotify {
@@ -165,7 +160,7 @@ func (cu *ConnUser) BuildRoomState() *SyncStateNotify {
 	return cu.RoomState.BuildRoomState()
 }
 
-func (rrs *RuntimeRoomState) CreateRoom(roomID int64, now uint32) {
+func (rrs *RuntimeRoomState) CreateRoom(roomID int64, now *time.Time) {
 	if rrs == nil {
 		return
 	}
@@ -175,9 +170,8 @@ func (rrs *RuntimeRoomState) CreateRoom(roomID int64, now uint32) {
 	rrs.RoomID = roomID
 	rrs.CallerWsOpen = true
 
-	t := tt.New(now)
-	rrs.CreatedAt = t
-	rrs.CallerLastMsgTime = t
+	rrs.CreatedAt = *now
+	rrs.CallerLastMsgTime = *now
 }
 
 func (rrs *RuntimeRoomState) JoinRoom() {
@@ -187,7 +181,7 @@ func (rrs *RuntimeRoomState) JoinRoom() {
 	rrs.mu.Lock()
 	defer rrs.mu.Unlock()
 
-	now := tt.Now()
+	now := time.Now()
 	rrs.StartedAt = now
 	rrs.CalleeLastMsgTime = now
 	rrs.CalleeWsOpen = true
@@ -200,7 +194,7 @@ func (rrs *RuntimeRoomState) UpdateCallerPingTime() {
 	rrs.mu.Lock()
 	defer rrs.mu.Unlock()
 
-	rrs.CallerLastMsgTime = tt.Now()
+	rrs.CallerLastMsgTime = time.Now()
 }
 
 func (rrs *RuntimeRoomState) UpdateCalleePingTime() {
@@ -210,7 +204,7 @@ func (rrs *RuntimeRoomState) UpdateCalleePingTime() {
 	rrs.mu.Lock()
 	defer rrs.mu.Unlock()
 
-	rrs.CalleeLastMsgTime = tt.Now()
+	rrs.CalleeLastMsgTime = time.Now()
 }
 
 func (rrs *RuntimeRoomState) OffLine(role CallRole) {
@@ -234,19 +228,10 @@ func (rrs *RuntimeRoomState) BuildRoomState() *SyncStateNotify {
 	rrs.mu.RLock()
 	defer rrs.mu.RUnlock()
 
-	now := tt.Now()
+	//now := time.Now()
 
-	resp := &SyncStateNotify{
-		CallerOnline: rrs.CallerWsOpen,
-		CalleeOnline: rrs.CalleeWsOpen,
-	}
-	if resp.CallerOnline {
-		// TODO 去掉 转换到time.Time的操作
-		resp.CallerPingTime = int32(now.Sub(rrs.CallerLastMsgTime).Seconds())
-	}
-	if resp.CalleeOnline {
-		resp.CalleePingTime = int32(now.Sub(rrs.CalleeLastMsgTime).Seconds())
-	}
+	resp := &SyncStateNotify{}
+	//resp.CallerPingTime = int64(now.Sub(rrs.CallerLastMsgTime).Seconds())
 
 	return resp
 }

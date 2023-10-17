@@ -10,7 +10,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
-	tt "github.com/wagslane/go-tinytime"
 	"strconv"
 	"time"
 )
@@ -21,7 +20,6 @@ var (
 	ErrHandleCmdFailed      = errors.New("ws handle request: handle cmd failed")
 	ErrResponseEncode       = errors.New("ws handle request: response encode failed")
 	ErrUnknownCmd           = errors.New("ws handle request: unknown cmd")
-	ErrExceptionState       = errors.New("ws handle request: exeception state")
 )
 
 func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
@@ -210,9 +208,9 @@ type (
 
 	RestoreCallRes struct {
 		Ok               bool   `json:"ok"`
-		Reason           string `json:"reason"`
+		Reason           string `json:"reason,omitempty"`
 		TokenExpiredTime int64  `json:"token_expired_time"`
-		Token            string `json:"token"`
+		Token            string `json:"token,omitempty"`
 	}
 
 	CreateChatReq struct {
@@ -295,17 +293,11 @@ type (
 	SyncStateReq struct {
 	}
 
+	// SyncStateNotify ping 消息时 返回 对端的状态给前端. 另外 对端 open close时发送通知
 	SyncStateNotify struct {
-		CallerPingTime int32 `json:"caller_ping_time"` // 主叫上次活动时间. 单位:秒数
-		CalleePingTime int32 `json:"callee_ping_time"` // 被叫上次活动时间. 单位:秒数
-		CallerOnline   bool  `json:"caller_online"`
-		CalleeOnline   bool  `json:"callee_online"`
-
-		// 被叫ws连接成功后,回答 accept/reject之前的时间. 接通后此值不再变化
-		//CalleeWaitingTime int32 `json:"callee_waiting_time"` // 被叫等待接听的时间.
-		//CreatedTick       int32 `json:"created_tick"`        // 房间创建好之后开始的秒数
-		// 为0时表示被叫还没有接听,正在等待接听(或者被叫拒绝,主叫取消)
-		//StartedTick int32 `json:"started_tick"` // 被叫接听后开始的秒数
+		RoomState    string `json:"room_state"`
+		PeerPingTime int64  `json:"peer_ping_time"` // 主叫上次活动时间. 单位:秒数
+		PeerOnline   bool   `json:"peer_online"`
 	}
 
 	EmptyMsgNotify struct {
@@ -383,7 +375,7 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 		return nil, err
 	}
 
-	clientState.SetAsCaller(newRoom.ID, uint32(createdTime.Unix()))
+	clientState.SetAsCaller(newRoom.ID, &createdTime)
 
 	resp.Error = nil
 	resp.Content = &CreateChatOk{
@@ -586,6 +578,7 @@ func HandleEndChat(ctx context.Context, h *Handler, clientData *ConnUser,
 func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 	request *RestoreCallReq) (*RestoreCallRes, error) {
 	res := &RestoreCallRes{}
+	// 这块需要常规部分全部完成之后再调试,确定
 	// 从用户公钥, 获取用户当前状态: 是否在通话中. 是的话,重新生成token, 设置为online状态,恢复
 	// 无法恢复(房间不存在,房间已经结束) 返回false,用户需要发起新的呼叫请求
 
@@ -600,6 +593,8 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 		).
 		First(ctx)
 	if chat.IsNotFound(err) {
+		res.Ok = false
+		res.Reason = "room not found"
 		return res, nil
 	} else if err != nil {
 		return nil, err
@@ -609,11 +604,13 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 	if tRoom.Caller == clientData.Pubkey {
 		peerPubKey = tRoom.Callee
 	} else {
-		// tRoom.Callee == clientData.Pubkey
 		peerPubKey = tRoom.Caller
 	}
 	if peerSock, exist := h.sessions.Load(peerPubKey); exist {
-		SendMsgToClient(peerSock, CmdSyncState, EmptyMsgNotify{})
+		peerClientData := MustGetUserInfo(peerSock)
+		if peerClientData.RoomState != nil {
+			clientData.RoomState = peerClientData.RoomState
+		}
 	}
 	expireTime := time.Now().Add(3 * time.Minute)
 	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
@@ -626,15 +623,7 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 	if err != nil {
 		return nil, err
 	}
-	clientData.RoomState = &RuntimeRoomState{
-		RoomID:            tRoom.ID,
-		CallerWsOpen:      false,
-		CalleeWsOpen:      false,
-		CreatedAt:         tt.TinyTime{},
-		StartedAt:         tt.TinyTime{},
-		CallerLastMsgTime: tt.TinyTime{},
-		CalleeLastMsgTime: tt.TinyTime{},
-	}
+
 	res.Ok = true
 	res.Token = userToken
 	res.TokenExpiredTime = expireTime.Unix()
