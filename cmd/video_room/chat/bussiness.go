@@ -7,6 +7,7 @@ import (
 	"errors"
 	"freefrom.space/nobot/chat"
 	"freefrom.space/nobot/chat/room"
+	"github.com/carlmjohnson/requests"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
@@ -224,6 +225,7 @@ type (
 	CreateChatOk struct {
 		RoomID           string `json:"room_id" validate:"required,number"`
 		Token            string `json:"token"`
+		DailyRoomURL     string `json:"daily_room_url"`
 		TokenExpiredTime int64  `json:"token_expired_time"`
 	}
 	CreateCallFailed struct {
@@ -247,6 +249,7 @@ type (
 
 	AcceptCallOK struct {
 		TokenExpiredTime int64  `json:"token_expired_time"`
+		DailyRoomURL     string `json:"daily_room_url"`
 		Token            string `json:"token"`
 	}
 
@@ -322,6 +325,7 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 		Error: &CreateCallFailed{},
 	}
 
+	// 后续或许可以换成 使用 daily API,检查是否真的在会议中
 	activeRoomList, err := h.DbClient.Room.Query().
 		Where(
 			room.Or(
@@ -349,14 +353,25 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 	case UrsAllOk:
 	}
 
-	// 常规流程
 	createdTime := time.Now()
+	// 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
+	expiredTime := createdTime.Add(3 * time.Minute)
+	dailyRoomInfo, err := BuildDailyRoom(clientState, request.DisplayName,
+		request.AvatarURL, expiredTime)
+	if err != nil {
+		return nil, err
+	}
+
+	// 常规流程
 	newRoom, err := h.DbClient.Room.Create().
 		SetCaller(clientState.Pubkey).
 		SetCallee(request.PeerPubkey).
 		SetState(room.StateCreated).
 		SetCreatedAt(createdTime).
 		SetNillableEndedAt(nil).
+		SetDailyRoomID(dailyRoomInfo.Id).
+		SetDailyRoomURL(dailyRoomInfo.Url).
+		SetDailyExpiredTime(expiredTime).
 		Save(ctx)
 	if err != nil {
 		return nil, err
@@ -364,13 +379,11 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 
 	roomID := strconv.FormatInt(newRoom.ID, 10)
 
-	// 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
-	expireTime := createdTime.Add(3 * time.Minute)
 	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
 	if request.AvatarURL == "" {
 		request.AvatarURL = DefaultAvatarURL
 	}
-	userToken, err := BuildAllThinkerToken(roomID, clientState, request.DisplayName, request.AvatarURL, expireTime)
+	userToken, err := BuildAllThinkerToken(roomID, clientState, request.DisplayName, request.AvatarURL, expiredTime)
 	if err != nil {
 		return nil, err
 	}
@@ -380,8 +393,9 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 	resp.Error = nil
 	resp.Content = &CreateChatOk{
 		RoomID:           roomID,
+		DailyRoomURL:     dailyRoomInfo.Url,
 		Token:            userToken,
-		TokenExpiredTime: expireTime.Unix(),
+		TokenExpiredTime: expiredTime.Unix(),
 	}
 	return resp, nil
 }
@@ -486,8 +500,11 @@ func HandleAcceptChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	userToken, err := BuildAllThinkerToken(request.RoomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
 	defaultCatchAllErrResp.Error = nil
 	defaultCatchAllErrResp.Content = &AcceptCallOK{
-		TokenExpiredTime: expireTime.Unix(),
-		Token:            userToken,
+		Token:        userToken,
+		DailyRoomURL: tRoom.DailyRoomURL,
+	}
+	if tRoom.DailyExpiredTime != nil {
+		defaultCatchAllErrResp.Content.TokenExpiredTime = tRoom.DailyExpiredTime.Unix()
 	}
 
 	return defaultCatchAllErrResp, nil
@@ -647,6 +664,58 @@ func MustDecodeBase64(encodedString string) []byte {
 		panic(err)
 	}
 	return decoded
+}
+
+const (
+	DailyURLBase = "https://api.daily.co/v1/"
+	DailyRooms   = DailyURLBase + "rooms/"
+
+	HeaderAuth      = "Authorization"
+	HeaderAuthValue = "Bearer " + FreeFromAPIKey
+
+	// FreeFromAPIKey https://dashboard.daily.co/developers 参考这里
+	FreeFromAPIKey = "5dc2be5bbea222ab37bc926a7ecb50b6f1de0c35e38b514055c57dae1638e4d1"
+)
+
+type CreateRoomReq struct {
+	Properties RoomProps `json:"properties,omitempty"`
+}
+
+// RoomProps are room creation properties relevant to this demo.
+type RoomProps struct {
+	Exp int64 `json:"exp,omitempty"`
+	//EnablePrejoinUI bool  `json:"enable_prejoin_ui"`
+}
+type CreateRoomRes struct {
+	Id         string    `json:"id"`
+	Name       string    `json:"name"`
+	ApiCreated bool      `json:"api_created"`
+	Privacy    string    `json:"privacy"`
+	Url        string    `json:"url"`
+	CreatedAt  time.Time `json:"created_at"`
+	Config     struct {
+		Exp int `json:"exp"`
+	} `json:"config"`
+}
+
+func BuildDailyRoom(connUser *ConnUser, name, avatar string,
+	expireTime time.Time) (*CreateRoomRes, error) {
+	req := CreateRoomReq{
+		Properties: RoomProps{
+			Exp: expireTime.Unix(),
+		},
+	}
+
+	var res CreateRoomRes
+	err := requests.URL(DailyRooms).
+		Header(HeaderAuth, HeaderAuthValue).
+		BodyJSON(req).
+		ToJSON(&res).
+		Fetch(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 func BuildAllThinkerToken(roomID string, connUser *ConnUser, name, avatar string,

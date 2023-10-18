@@ -23,6 +23,7 @@ const sp = wsURLAlice.searchParams
 sp.append('pubkey', AlicePubKey)
 sp.append('timestamp', '123')
 sp.append('sign', 'YWJjZGUK')
+sp.append('role', 'caller')
 
 // sp.append('peer_pubkey', 'b72fb8a3d67456a435ce55a4c5069100b445d761a6477f810d1502e03356403c')
 // sp.append('call_type', 'caller')
@@ -86,6 +87,7 @@ setTimeout(() => {
     sp2.append('pubkey', BobPubKey)
     sp2.append('timestamp', '123')
     sp2.append('sign', 'YWJjZGUK')
+    sp2.append('role', 'callee')
     const wscBob = new WebSocket(wsURLBob)
     wscBob.addEventListener('open', ev => {
         console.log('bob wsc open ok:', ev.type)

@@ -29,6 +29,13 @@ func (Room) Fields() []ent.Field {
 	- 拒绝: 创建后, 被叫拒绝接听,或者超时未接听, 算作拒绝状态. 结束.
 `),
 		field.Time("started_at").Nillable().Optional().Comment("接通时间"),
+		field.String("daily_room_id").Optional().
+			Comment("daily room id"),
+		field.String("daily_room_url").Optional().
+			Comment("daily room url"),
+		field.Time("daily_expired_time").Nillable().Optional().
+			Comment(`daily room expired time.
+过期后就不可以加入了. 还有选项可以过期后直接结束房间`),
 		field.Time("ended_at").Nillable().Optional().Comment("通话结束时间. 通话结束和取消/拒绝结束都使用此字段"),
 	}
 }

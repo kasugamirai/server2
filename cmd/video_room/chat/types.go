@@ -17,13 +17,12 @@ import (
 )
 
 const (
-	CallRoleUnknown CallRole = 1
-	CallRoleCaller  CallRole = 2
-	CallRoleCallee  CallRole = 3
+	CallRoleCaller CallRole = "caller"
+	CallRoleCallee CallRole = "callee"
 )
 
 type (
-	CallRole int
+	CallRole string
 
 	Config struct {
 		AppMode   string
@@ -37,15 +36,15 @@ type (
 
 	ConnUser struct {
 		// ws连接时的基础信息
-		Pubkey    string `validate:"required,hexadecimal,len=64" form:"pubkey"`
-		TimeStamp int64  `validate:"required,gt=0" form:"timestamp"`
-		Sign      string `validate:"required,base64" form:"sign"`
+		Pubkey    string   `validate:"required,hexadecimal,len=64" form:"pubkey"`
+		TimeStamp int64    `validate:"required,gt=0" form:"timestamp"`
+		Sign      string   `validate:"required,base64" form:"sign"`
+		Role      CallRole `validate:"required,oneof=caller callee" form:"role"`
 
 		// 运行时状态
 
 		// 创建/加入房间后的 room id.
 		ConnectedAt time.Time         `form:"-"` // ws连接时间
-		Role        CallRole          `form:"-"` // 是否为主叫
 		RoomState   *RuntimeRoomState `form:"-"` // 主叫创建房间时初始化此字段,被叫加入房间后,使用主叫创建的
 	}
 
@@ -73,9 +72,7 @@ const (
 )
 
 func decodeConnUser(r *http.Request) (*ConnUser, error) {
-	req := &ConnUser{
-		Role: CallRoleUnknown,
-	}
+	req := &ConnUser{}
 	queryValues := r.URL.Query()
 
 	if err := formDecoder.Decode(req, queryValues); err != nil {
@@ -117,7 +114,6 @@ func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, err
 }
 
 func (cu *ConnUser) Init() {
-	cu.Role = CallRoleUnknown
 	cu.ConnectedAt = time.Now()
 }
 
@@ -149,14 +145,7 @@ func (cu *ConnUser) UpdateActiveTime() {
 	}
 }
 
-var (
-	emptySyncState = &SyncStateNotify{}
-)
-
 func (cu *ConnUser) BuildRoomState() *SyncStateNotify {
-	if cu.Role == CallRoleUnknown {
-		return emptySyncState
-	}
 	return cu.RoomState.BuildRoomState()
 }
 
