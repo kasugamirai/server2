@@ -41,7 +41,7 @@ func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
 	}
 }
 
-func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, msg string) ([]byte, error) {
+func HandleRequest(ctx context.Context, h *Handler, clientData *UserState, cmd, msg string) ([]byte, error) {
 	log.Info().
 		Str("cmd", cmd).
 		Str("msg", msg).
@@ -320,7 +320,7 @@ type (
 	}
 )
 
-func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
+func HandleCreateChat(ctx context.Context, h *Handler, clientState *UserState,
 	request *CreateChatReq) (*CreateChatRes, error) {
 
 	// 被叫不能是自己
@@ -350,13 +350,14 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 	status := CheckRoomUserState(activeRoomList, clientState.Pubkey, request.PeerPubkey)
 	switch status {
 	case UrsCallerNotAvailable:
-		resp.Error.Code = int(status)
-		resp.Error.ToastKey = "video_call_toast_device_block"
-		return resp, nil
+		// TODO 临时禁用 重复创建房间检查
+		//resp.Error.Code = int(status)
+		//resp.Error.ToastKey = "video_call_toast_device_block"
+		//return resp, nil
 	case UrsCalleeNotAvailable:
-		resp.Error.Code = int(status)
-		resp.Error.ToastKey = "video_call_toast_on_call_block"
-		return resp, nil
+		//resp.Error.Code = int(status)
+		//resp.Error.ToastKey = "video_call_toast_on_call_block"
+		//return resp, nil
 	case UrsAllOk:
 	}
 
@@ -394,15 +395,14 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 
 	resp.Error = nil
 	resp.Content = &CreateChatOk{
-		RoomID:       roomID,
-		DailyRoomURL: dailyRoomInfo.Url,
-		//Token:            userToken,
+		RoomID:           roomID,
+		DailyRoomURL:     dailyRoomInfo.Url,
 		TokenExpiredTime: expiredTime.Unix(),
 	}
 	return resp, nil
 }
 
-func HandleCancelChat(ctx context.Context, h *Handler, clientData *ConnUser,
+func HandleCancelChat(ctx context.Context, h *Handler, clientData *UserState,
 	request *CancelChatReq) (*CancelChatRes, error) {
 	res := &CancelChatRes{
 		Ok: false,
@@ -447,7 +447,7 @@ func HandleCancelChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	return res, nil
 }
 
-func HandleAcceptChat(ctx context.Context, h *Handler, clientData *ConnUser,
+func HandleAcceptChat(ctx context.Context, h *Handler, clientData *UserState,
 	request *AcceptChatReq) (*AcceptChatRes, error) {
 	// 处理所有错误情况的返回值
 	defaultCatchAllErrResp := &AcceptChatRes{
@@ -506,7 +506,7 @@ func HandleAcceptChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	return defaultCatchAllErrResp, nil
 }
 
-func HandleRejectChat(ctx context.Context, h *Handler, clientData *ConnUser,
+func HandleRejectChat(ctx context.Context, h *Handler, clientData *UserState,
 	request *RejectChatReq) (*RejectChatRes, error) {
 	res := &RejectChatRes{Ok: false}
 
@@ -540,7 +540,7 @@ func HandleRejectChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	return res, nil
 }
 
-func HandleEndChat(ctx context.Context, h *Handler, clientData *ConnUser,
+func HandleEndChat(ctx context.Context, h *Handler, clientData *UserState,
 	request *EndChatReq) (*EndChatRes, error) {
 	roomID, _ := strconv.Atoi(request.RoomID)
 	res := &EndChatRes{
@@ -588,7 +588,7 @@ func HandleEndChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	return res, nil
 }
 
-func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
+func HandleRestoreCall(ctx context.Context, h *Handler, clientData *UserState,
 	request *RestoreCallReq) (*RestoreCallRes, error) {
 	res := &RestoreCallRes{}
 	// 这块需要常规部分全部完成之后再调试,确定
@@ -636,7 +636,7 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 	return res, nil
 }
 
-func HandleSyncState(ctx context.Context, h *Handler, clientData *ConnUser,
+func HandleSyncState(ctx context.Context, h *Handler, clientData *UserState,
 	request *SyncStateReq) (*SyncStateNotify, error) {
 	// 客户端发送ping消息, 服务器在pong消息中返回当前房间状态给客户端
 	return clientData.BuildRoomState(), nil
@@ -687,7 +687,7 @@ type CreateRoomRes struct {
 	} `json:"config"`
 }
 
-func BuildDailyRoom(connUser *ConnUser, name, avatar string,
+func BuildDailyRoom(connUser *UserState, name, avatar string,
 	expireTime time.Time) (*CreateRoomRes, error) {
 	req := CreateRoomReq{
 		Properties: RoomProps{
@@ -707,7 +707,7 @@ func BuildDailyRoom(connUser *ConnUser, name, avatar string,
 	return &res, nil
 }
 
-func BuildAllThinkerToken(roomID string, connUser *ConnUser, name, avatar string,
+func BuildAllThinkerToken(roomID string, connUser *UserState, name, avatar string,
 	expireTime time.Time) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub":          "meet.freefrom.club", // 视频服务域名（可含端口），当前环境固定值

@@ -78,10 +78,10 @@ func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 	}
 }
 
-func MustGetUserInfo(ws *gws.Conn) *ConnUser {
+func MustGetUserInfo(ws *gws.Conn) *UserState {
 	crReq, exist := ws.Session().Load(WsSessionKeyClientID)
 	if exist {
-		return crReq.(*ConnUser)
+		return crReq.(*UserState)
 	} else {
 		return nil
 	}
@@ -99,6 +99,9 @@ func (h *Handler) OnOpen(ws *gws.Conn) {
 		conn.WriteClose(1000, []byte("close existing sock"))
 	}
 	h.sessions.Store(clientData.Pubkey, ws)
+
+	//var ticker *time.Ticker = time.NewTicker(time.Second * 1)
+	//ticker.Stop()
 
 	// 设置 读写超时时间, ping + 等待间隔
 	//_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))

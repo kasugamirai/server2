@@ -34,8 +34,8 @@ type (
 		ApiPrefix string
 	}
 
-	ConnUser struct {
-		// ws连接时的基础信息
+	UserState struct {
+		// ws连接时, 客户端上传的基础信息. 通过校验后才能成功建立ws连接
 		Pubkey    string   `validate:"required,hexadecimal,len=64" form:"pubkey"`
 		TimeStamp int64    `validate:"required,gt=0" form:"timestamp"`
 		Sign      string   `validate:"required,base64" form:"sign"`
@@ -71,8 +71,8 @@ const (
 	WsSessionKeyClientID = "WsSessionKeyClientID"
 )
 
-func decodeConnUser(r *http.Request) (*ConnUser, error) {
-	req := &ConnUser{}
+func decodeConnUser(r *http.Request) (*UserState, error) {
+	req := &UserState{}
 	queryValues := r.URL.Query()
 
 	if err := formDecoder.Decode(req, queryValues); err != nil {
@@ -113,31 +113,29 @@ func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, err
 	return sig.Verify(h[:], pubkey), nil
 }
 
-func (cu *ConnUser) Init() {
+func (cu *UserState) Init() {
 	cu.ConnectedAt = time.Now()
 }
 
-func (cu *ConnUser) Verify() bool {
+func (cu *UserState) Verify() bool {
 	return true
 }
 
-func (cu *ConnUser) SetAsCaller(roomID int64, now *time.Time) {
-	cu.Role = CallRoleCaller
+func (cu *UserState) SetAsCaller(roomID int64, now *time.Time) {
 	cu.RoomState = &RuntimeRoomState{}
 	cu.RoomState.CreateRoom(roomID, now)
 }
 
-func (cu *ConnUser) SetAsCallee(rrs *RuntimeRoomState) {
-	cu.Role = CallRoleCallee
+func (cu *UserState) SetAsCallee(rrs *RuntimeRoomState) {
 	rrs.JoinRoom()
 	cu.RoomState = rrs
 }
 
-func (cu *ConnUser) OffLine() {
+func (cu *UserState) OffLine() {
 	cu.RoomState.OffLine(cu.Role)
 }
 
-func (cu *ConnUser) UpdateActiveTime() {
+func (cu *UserState) UpdateActiveTime() {
 	if cu.Role == CallRoleCaller {
 		cu.RoomState.UpdateCallerPingTime()
 	} else if cu.Role == CallRoleCallee {
@@ -145,7 +143,7 @@ func (cu *ConnUser) UpdateActiveTime() {
 	}
 }
 
-func (cu *ConnUser) BuildRoomState() *SyncStateNotify {
+func (cu *UserState) BuildRoomState() *SyncStateNotify {
 	return cu.RoomState.BuildRoomState()
 }
 

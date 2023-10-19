@@ -112,116 +112,119 @@ var ServiceCmd = &cli.Command{
 			},
 		},
 	},
-	Action: func(cliCtx *cli.Context) error {
-		internal.ConfigZeroLog()
-		config := Config{
-			AppMode:   cliCtx.String("mode"),
-			Verbose:   verboseCount > 0,
-			DbURL:     cliCtx.String("db_url"),
-			DbMigrate: cliCtx.Bool("migrate"),
-			Port:      cliCtx.Int("port"),
-			ApiPrefix: cliCtx.String("api_prefix"),
-		}
-		logLevel := zerolog.WarnLevel
-		if config.AppMode == "dev" {
-			logLevel = zerolog.DebugLevel
-		}
-		switch verboseCount {
-		case 1:
-			logLevel = zerolog.InfoLevel
-		case 2:
-			logLevel = zerolog.DebugLevel
-		case 3:
-			logLevel = zerolog.TraceLevel
-		}
-		config.LogLevel = logLevel
+	Action: CmdMain,
+}
 
-		log.Logger = log.Level(logLevel)
+func CmdMain(cliCtx *cli.Context) error {
+	internal.ConfigZeroLog()
+	config := Config{
+		AppMode:   cliCtx.String("mode"),
+		Verbose:   verboseCount > 0,
+		DbURL:     cliCtx.String("db_url"),
+		DbMigrate: cliCtx.Bool("migrate"),
+		Port:      cliCtx.Int("port"),
+		ApiPrefix: cliCtx.String("api_prefix"),
+	}
+	logLevel := zerolog.WarnLevel
+	if config.AppMode == "dev" {
+		logLevel = zerolog.DebugLevel
+	}
+	switch verboseCount {
+	case 1:
+		logLevel = zerolog.InfoLevel
+	case 2:
+		logLevel = zerolog.DebugLevel
+	case 3:
+		logLevel = zerolog.TraceLevel
+	}
+	config.LogLevel = logLevel
 
-		log.Debug().
-			Str("mode", config.AppMode).
-			Str("log level", logLevel.String()).
-			Msg("app config")
+	log.Logger = log.Level(logLevel)
 
-		entDrive, db := base.OpenEntClientWithPGX(config.DbURL)
-		entClient := chat.NewClient(chat.Driver(entDrive))
-		defer func() { _ = entClient.Close() }()
+	log.Debug().
+		Str("mode", config.AppMode).
+		Str("log level", logLevel.String()).
+		Msg("app config")
 
-		// 创建/迁移db schema
-		if config.DbMigrate {
-			log.Info().Msg("begin db migrate")
-			err := entClient.Schema.Create(context.Background(),
-				migrate.WithGlobalUniqueID(true),
-				migrate.WithDropIndex(true),
-				migrate.WithDropColumn(true),
-			)
+	entDrive, db := base.OpenEntClientWithPGX(config.DbURL)
+	entClient := chat.NewClient(chat.Driver(entDrive))
+	defer func() { _ = entClient.Close() }()
 
-			if err != nil {
-				log.Fatal().Err(err).
-					Str("db", config.DbURL).
-					Msg("Create/migrate db schema failed.")
-			} else {
-				log.Info().Msg("db migrate done")
-				return nil
-			}
-		}
-
-		if config.AppMode == "dev" {
-			entClient = entClient.Debug() // 开启 DB的调试模式
-		}
-
-		ws := NewWsServer(entClient)
-		apiHandler := NewOgentHandler(config, entClient, db, ws)
-		ash := &AppSecurityHandler{}
-		ogentServer, err := ogent.NewServer(
-			apiHandler, ash, ogent.WithMaxMultipartMemory(32<<20), // 32 MB
+	// 创建/迁移db schema
+	if config.DbMigrate {
+		log.Info().Msg("begin db migrate")
+		err := entClient.Schema.Create(context.Background(),
+			migrate.WithGlobalUniqueID(true),
+			migrate.WithDropIndex(true),
+			migrate.WithDropColumn(true),
 		)
+
 		if err != nil {
 			log.Fatal().Err(err).
-				Msg("New ogent server failed.")
+				Str("db", config.DbURL).
+				Msg("Create/migrate db schema failed.")
+		} else {
+			log.Info().Msg("db migrate done")
+			return nil
 		}
+	}
 
-		//logger := httplog.NewLogger(config.ApiPrefix)
-		logger := log.Logger
+	if config.AppMode == "dev" {
+		entClient = entClient.Debug() // 开启 DB的调试模式
+	}
 
-		rootRouter := chi.NewRouter()
-		rootRouter.Use(cors.AllowAll().Handler)
-		rootRouter.Get("/", CommonIndex())
-		rootRouter.Group(func(openAPIRouter chi.Router) {
-			openAPIRouter.Use(httplog.RequestLogger(logger))
-			openAPIRouter.Use(middleware.PathRewrite("/"+config.ApiPrefix+"/", "/"))
-			openAPIRouter.Handle("/"+config.ApiPrefix+"/*", ogentServer)
-		})
-		rootRouter.Handle("/ws", ws)
-		og.AddSwaggerUI(rootRouter)
+	ws := NewWsServer(entClient)
+	apiHandler := NewOgentHandler(config, entClient, db, ws)
+	ash := &AppSecurityHandler{}
+	ogentServer, err := ogent.NewServer(
+		apiHandler, ash, ogent.WithMaxMultipartMemory(32<<20), // 32 MB
+	)
+	if err != nil {
+		log.Fatal().Err(err).
+			Msg("New ogent server failed.")
+	}
 
-		var server *http.Server
-		listenAddr := fmt.Sprintf("0.0.0.0:%d", config.Port)
-		server = &http.Server{Addr: listenAddr, Handler: rootRouter}
-		go func() {
-			log.Info().Str("Addr", listenAddr).Msg("Listen and Serve.")
-			err := server.ListenAndServe()
-			if errors.Is(err, http.ErrServerClosed) {
-				log.Info().Msg("Server closed")
-			} else {
-				log.Info().Err(err).Msg("Server stopped ok")
-			}
-		}()
+	// 此函数会修改全局的日志配置, 暂时不使用. 后续程序结构优化后,app不使用全局的日志
+	//logger := httplog.NewLogger(config.ApiPrefix)
+	logger := log.Logger
 
-		var gracefulShutdown = make(chan os.Signal, 1)
-		signal.Notify(gracefulShutdown, syscall.SIGQUIT, syscall.SIGINT, syscall.SIGTERM)
+	rootRouter := chi.NewRouter()
+	rootRouter.Use(cors.AllowAll().Handler)
+	rootRouter.Get("/", CommonIndex())
+	rootRouter.Group(func(openAPIRouter chi.Router) {
+		openAPIRouter.Use(httplog.RequestLogger(logger))
+		openAPIRouter.Use(middleware.PathRewrite("/"+config.ApiPrefix+"/", "/"))
+		openAPIRouter.Handle("/"+config.ApiPrefix+"/*", ogentServer)
+	})
+	rootRouter.Handle("/ws", ws)
+	og.AddSwaggerUI(rootRouter)
 
-		select {
-		case quitting := <-gracefulShutdown:
-			log.Info().Str("received signal", quitting.String()).Msg("Shutdown server.")
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second*1)
-			defer cancel()
-			if err := server.Shutdown(shutdownCtx); err != nil {
-				log.Err(err).Msg("http server shutdown with error.")
-			} else {
-				log.Info().Msg("shutdown http server ok")
-			}
+	var server *http.Server
+	listenAddr := fmt.Sprintf("0.0.0.0:%d", config.Port)
+	server = &http.Server{Addr: listenAddr, Handler: rootRouter}
+	go func() {
+		log.Info().Str("Addr", listenAddr).Msg("Listen and Serve.")
+		err := server.ListenAndServe()
+		if errors.Is(err, http.ErrServerClosed) {
+			log.Info().Msg("Server closed")
+		} else {
+			log.Info().Err(err).Msg("Server stopped ok")
 		}
-		return nil
-	},
+	}()
+
+	var gracefulShutdown = make(chan os.Signal, 1)
+	signal.Notify(gracefulShutdown, syscall.SIGQUIT, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case quitting := <-gracefulShutdown:
+		log.Info().Str("received signal", quitting.String()).Msg("Shutdown server.")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second*1)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Err(err).Msg("http server shutdown with error.")
+		} else {
+			log.Info().Msg("shutdown http server ok")
+		}
+	}
+	return nil
 }
