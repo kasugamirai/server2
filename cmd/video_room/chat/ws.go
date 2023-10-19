@@ -121,6 +121,17 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		h.OnPing(socket, nil)
 		return
 	}
+	clientData := MustGetUserInfo(socket)
+	if clientData == nil {
+		log.Warn().Msg("ws conn param get failed")
+		return
+	}
+	clientData.UpdateActiveTime()
+
+	log.Info().
+		Str("user", clientData.Pubkey).
+		Str("role", string(clientData.Role)).
+		Msg("ws on msg")
 
 	var strList []string
 	if err := json.Unmarshal(message.Bytes(), &strList); err != nil {
@@ -134,9 +145,6 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 
 	// TODO handle timeout here
 	ctx := context.Background()
-	clientData := MustGetUserInfo(socket)
-
-	clientData.UpdateActiveTime()
 
 	resp, err := HandleRequest(ctx, h, clientData, strList[0], strList[1])
 	if err == nil {

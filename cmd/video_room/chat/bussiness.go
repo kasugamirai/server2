@@ -42,10 +42,10 @@ func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
 }
 
 func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, msg string) ([]byte, error) {
-	log.Debug().
+	log.Info().
 		Str("cmd", cmd).
 		Str("msg", msg).
-		Msg("on msg")
+		Msg("ws on msg")
 
 	var wsResp = WsResponse{
 		Cmd: cmd,

@@ -181,7 +181,8 @@ var ServiceCmd = &cli.Command{
 				Msg("New ogent server failed.")
 		}
 
-		logger := httplog.NewLogger(config.ApiPrefix)
+		//logger := httplog.NewLogger(config.ApiPrefix)
+		logger := log.Logger
 
 		rootRouter := chi.NewRouter()
 		rootRouter.Use(cors.AllowAll().Handler)

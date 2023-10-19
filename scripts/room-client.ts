@@ -12,7 +12,7 @@ const Cmd = {
 }
 
 const apiPath = 'ws://localhost:8050/ws'
-// const apiPath = 'wss://chat.freefrom.space/ws'
+// const apiPath = 'wss://chat-dev.freefrom.space/ws'
 
 const AlicePubKey = 'b72fb8a3d67456a435ce55a4c5069100b445d761a6477f810d1502e03356403c'
 const BobPubKey = '0176e20484e5b58e1d1108943d7f161a2f71b4abc1f4d60b721b6f15887cf524'
