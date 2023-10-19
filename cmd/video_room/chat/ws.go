@@ -89,7 +89,7 @@ func MustGetUserInfo(ws *gws.Conn) *ConnUser {
 
 func (h *Handler) OnOpen(ws *gws.Conn) {
 	// 确保一个用户只能有一个活跃的ws连接.
-	// 连接建立之后, 即使断开重连,其 房间状态也不会丢失
+	// 连接建立之后, 即使断开重连,其 房间 状态也不会丢失
 	clientData := MustGetUserInfo(ws)
 	if clientData == nil {
 		ws.WriteClose(1000, []byte("server state exception"))
@@ -104,7 +104,6 @@ func (h *Handler) OnOpen(ws *gws.Conn) {
 	//_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
 	log.Info().
 		Str("user", clientData.Pubkey).
-		Bool("room ?", clientData.RoomState != nil).
 		Msg("ws opened")
 }
 

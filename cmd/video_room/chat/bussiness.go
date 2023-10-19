@@ -65,6 +65,7 @@ func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, m
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
+			log.Err(err).Msg("handle cmd failed")
 			return nil, ErrHandleCmdFailed
 		}
 	case CmdAcceptChat:
@@ -80,6 +81,7 @@ func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, m
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
+			log.Err(err).Msg("handle cmd failed")
 			return nil, ErrHandleCmdFailed
 		}
 	case CmdRejectChat:
@@ -95,6 +97,7 @@ func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, m
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
+			log.Err(err).Msg("handle cmd failed")
 			return nil, ErrHandleCmdFailed
 		}
 	case CmdCancelChat:
@@ -109,6 +112,7 @@ func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, m
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
+			log.Err(err).Msg("handle cmd failed")
 			return nil, ErrHandleCmdFailed
 		}
 	case CmdEndChat:
@@ -123,6 +127,7 @@ func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, m
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
+			log.Err(err).Msg("handle cmd failed")
 			return nil, ErrHandleCmdFailed
 		}
 	case CmdRestoreCall:
@@ -137,6 +142,7 @@ func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, m
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
+			log.Err(err).Msg("handle cmd failed")
 			return nil, ErrHandleCmdFailed
 		}
 	case CmdSyncState:
@@ -151,6 +157,7 @@ func HandleRequest(ctx context.Context, h *Handler, clientData *ConnUser, cmd, m
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
+			log.Err(err).Msg("handle cmd failed")
 			return nil, ErrHandleCmdFailed
 		}
 	default:
