@@ -138,6 +138,11 @@ var ServiceCmd = &cli.Command{
 
 		log.Logger = log.Level(logLevel)
 
+		log.Debug().
+			Str("mode", config.AppMode).
+			Str("log level", logLevel.String()).
+			Msg("app config")
+
 		entDrive, db := base.OpenEntClientWithPGX(config.DbURL)
 		entClient := chat.NewClient(chat.Driver(entDrive))
 		defer func() { _ = entClient.Close() }()

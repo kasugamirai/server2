@@ -141,8 +141,9 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 	resp, err := HandleRequest(ctx, h, clientData, strList[0], strList[1])
 	if err == nil {
 		if err := socket.WriteMessage(message.Opcode, resp); err == nil {
-			log.Debug().
+			log.Info().
 				Str("cmd", strList[0]).
+				Str("resp", string(resp)).
 				Msg("response cmd ok")
 		} else {
 			log.Err(err).Msg("on msg: write msg failed")

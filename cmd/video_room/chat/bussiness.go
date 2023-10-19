@@ -390,18 +390,13 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *ConnUser,
 	if request.AvatarURL == "" {
 		request.AvatarURL = DefaultAvatarURL
 	}
-	userToken, err := BuildAllThinkerToken(roomID, clientState, request.DisplayName, request.AvatarURL, expiredTime)
-	if err != nil {
-		return nil, err
-	}
-
 	clientState.SetAsCaller(newRoom.ID, &createdTime)
 
 	resp.Error = nil
 	resp.Content = &CreateChatOk{
-		RoomID:           roomID,
-		DailyRoomURL:     dailyRoomInfo.Url,
-		Token:            userToken,
+		RoomID:       roomID,
+		DailyRoomURL: dailyRoomInfo.Url,
+		//Token:            userToken,
 		TokenExpiredTime: expiredTime.Unix(),
 	}
 	return resp, nil
@@ -500,14 +495,8 @@ func HandleAcceptChat(ctx context.Context, h *Handler, clientData *ConnUser,
 	}
 
 	// 创建token
-	expireTime := time.Now().Add(3 * time.Minute)
-	if request.AvatarURL == "" {
-		request.AvatarURL = DefaultAvatarURL
-	}
-	userToken, err := BuildAllThinkerToken(request.RoomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
 	defaultCatchAllErrResp.Error = nil
 	defaultCatchAllErrResp.Content = &AcceptCallOK{
-		Token:        userToken,
 		DailyRoomURL: tRoom.DailyRoomURL,
 	}
 	if tRoom.DailyExpiredTime != nil {
@@ -641,15 +630,8 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *ConnUser,
 	if request.AvatarURL == "" {
 		request.AvatarURL = DefaultAvatarURL
 	}
-	roomID := strconv.FormatInt(tRoom.ID, 10)
-
-	userToken, err := BuildAllThinkerToken(roomID, clientData, request.DisplayName, request.AvatarURL, expireTime)
-	if err != nil {
-		return nil, err
-	}
 
 	res.Ok = true
-	res.Token = userToken
 	res.TokenExpiredTime = expireTime.Unix()
 	return res, nil
 }
