@@ -41,7 +41,7 @@ func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
 	}
 }
 
-func HandleRequest(ctx context.Context, h *Handler, clientData *UserState, cmd, msg string) ([]byte, error) {
+func HandleRequest(ctx context.Context, h *WsHandler, clientData *UserState, cmd, msg string) ([]byte, error) {
 	log.Info().
 		Str("cmd", cmd).
 		Str("msg", msg).
@@ -320,7 +320,7 @@ type (
 	}
 )
 
-func HandleCreateChat(ctx context.Context, h *Handler, clientState *UserState,
+func HandleCreateChat(ctx context.Context, h *WsHandler, clientState *UserState,
 	request *CreateChatReq) (*CreateChatRes, error) {
 
 	// 被叫不能是自己
@@ -402,7 +402,7 @@ func HandleCreateChat(ctx context.Context, h *Handler, clientState *UserState,
 	return resp, nil
 }
 
-func HandleCancelChat(ctx context.Context, h *Handler, clientData *UserState,
+func HandleCancelChat(ctx context.Context, h *WsHandler, clientData *UserState,
 	request *CancelChatReq) (*CancelChatRes, error) {
 	res := &CancelChatRes{
 		Ok: false,
@@ -447,7 +447,7 @@ func HandleCancelChat(ctx context.Context, h *Handler, clientData *UserState,
 	return res, nil
 }
 
-func HandleAcceptChat(ctx context.Context, h *Handler, clientData *UserState,
+func HandleAcceptChat(ctx context.Context, h *WsHandler, clientData *UserState,
 	request *AcceptChatReq) (*AcceptChatRes, error) {
 	// 处理所有错误情况的返回值
 	defaultCatchAllErrResp := &AcceptChatRes{
@@ -506,7 +506,7 @@ func HandleAcceptChat(ctx context.Context, h *Handler, clientData *UserState,
 	return defaultCatchAllErrResp, nil
 }
 
-func HandleRejectChat(ctx context.Context, h *Handler, clientData *UserState,
+func HandleRejectChat(ctx context.Context, h *WsHandler, clientData *UserState,
 	request *RejectChatReq) (*RejectChatRes, error) {
 	res := &RejectChatRes{Ok: false}
 
@@ -540,7 +540,7 @@ func HandleRejectChat(ctx context.Context, h *Handler, clientData *UserState,
 	return res, nil
 }
 
-func HandleEndChat(ctx context.Context, h *Handler, clientData *UserState,
+func HandleEndChat(ctx context.Context, h *WsHandler, clientData *UserState,
 	request *EndChatReq) (*EndChatRes, error) {
 	roomID, _ := strconv.Atoi(request.RoomID)
 	res := &EndChatRes{
@@ -588,7 +588,7 @@ func HandleEndChat(ctx context.Context, h *Handler, clientData *UserState,
 	return res, nil
 }
 
-func HandleRestoreCall(ctx context.Context, h *Handler, clientData *UserState,
+func HandleRestoreCall(ctx context.Context, h *WsHandler, clientData *UserState,
 	request *RestoreCallReq) (*RestoreCallRes, error) {
 	res := &RestoreCallRes{}
 	// 这块需要常规部分全部完成之后再调试,确定
@@ -636,7 +636,7 @@ func HandleRestoreCall(ctx context.Context, h *Handler, clientData *UserState,
 	return res, nil
 }
 
-func HandleSyncState(ctx context.Context, h *Handler, clientData *UserState,
+func HandleSyncState(ctx context.Context, h *WsHandler, clientData *UserState,
 	request *SyncStateReq) (*SyncStateNotify, error) {
 	// 客户端发送ping消息, 服务器在pong消息中返回当前房间状态给客户端
 	return clientData.BuildRoomState(), nil

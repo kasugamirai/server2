@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"freefrom.space/nobot/chat"
+	"github.com/asynkron/protoactor-go/actor"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
 	"net/http"
@@ -11,15 +12,18 @@ import (
 )
 
 type (
-	Handler struct {
+	WsHandler struct {
 		// 本服务器当前连接的 conn, key是用户公钥, hex格式
 		sessions *gws.ConcurrentMap[string, *gws.Conn]
 
-		// 房间状态 当前只在db中维护更新
+		// 房间 状态 当前只在db中维护更新
 		DbClient *chat.Client
+
+		System *actor.ActorSystem
 	}
+
 	WsServer struct {
-		handler  *Handler
+		handler  *WsHandler
 		upgrader *gws.Upgrader
 	}
 )
@@ -29,10 +33,11 @@ const (
 	PingWait     = 20 * time.Second
 )
 
-func NewWsServer(entClient *chat.Client) *WsServer {
-	handler := &Handler{
+func NewWsServer(entClient *chat.Client, system *actor.ActorSystem) *WsServer {
+	handler := &WsHandler{
 		sessions: gws.NewConcurrentMap[string, *gws.Conn](16),
 		DbClient: entClient,
+		System:   system,
 	}
 	wsUpgrader := gws.NewUpgrader(handler, &gws.ServerOption{
 		ReadAsyncEnabled: false,
@@ -57,7 +62,7 @@ func (c *WsServer) ServeHTTP(writer http.ResponseWriter, request *http.Request) 
 	}()
 }
 
-func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
+func NewWsAuthorize(h *WsHandler) func(*http.Request, gws.SessionStorage) bool {
 	return func(request *http.Request, session gws.SessionStorage) bool {
 		// 检查客户端请求参数是否合法, 其余的状态检查在连接建立后再检查, 这样可以简化(统一)处理,方便客户端获取错误返回值
 		connUser, err := decodeConnUser(request)
@@ -71,8 +76,10 @@ func NewWsAuthorize(h *Handler) func(*http.Request, gws.SessionStorage) bool {
 				Msg("Verification failed for pubkey")
 			return false
 		}
-		connUser.Init()
-
+		if _, ok := h.sessions.Load(connUser.Pubkey); ok {
+			log.Info().Msg("same pubkey user already connected, reject new conn")
+			return false
+		}
 		session.Store(WsSessionKeyClientID, connUser)
 		return true
 	}
@@ -87,7 +94,7 @@ func MustGetUserInfo(ws *gws.Conn) *UserState {
 	}
 }
 
-func (h *Handler) OnOpen(ws *gws.Conn) {
+func (h *WsHandler) OnOpen(ws *gws.Conn) {
 	// 确保一个用户只能有一个活跃的ws连接.
 	// 连接建立之后, 即使断开重连,其 房间 状态也不会丢失
 	clientData := MustGetUserInfo(ws)
@@ -110,13 +117,13 @@ func (h *Handler) OnOpen(ws *gws.Conn) {
 		Msg("ws opened")
 }
 
-func (h *Handler) KickConn(socket *gws.Conn, reason string) {
+func (h *WsHandler) KickConn(socket *gws.Conn, reason string) {
 	log.Info().
 		Msg("kick client")
 	socket.WriteClose(1000, []byte(reason))
 }
 
-func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
+func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 	defer message.Close()
 
 	// simulate a simple ping msg
@@ -179,7 +186,7 @@ func (h *Handler) OnMessage(socket *gws.Conn, message *gws.Message) {
 	}
 }
 
-func (h *Handler) OnClose(socket *gws.Conn, err error) {
+func (h *WsHandler) OnClose(socket *gws.Conn, err error) {
 	clientData := MustGetUserInfo(socket)
 	if clientData != nil {
 		clientData.OffLine()
@@ -191,7 +198,7 @@ func (h *Handler) OnClose(socket *gws.Conn, err error) {
 		Msg("ws on close")
 }
 
-func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
+func (h *WsHandler) OnPing(socket *gws.Conn, payload []byte) {
 	clientData := MustGetUserInfo(socket)
 	if clientData != nil {
 		log.Info().
@@ -229,7 +236,7 @@ func (h *Handler) OnPing(socket *gws.Conn, payload []byte) {
 	}
 }
 
-func (h *Handler) OnPong(socket *gws.Conn, payload []byte) {
+func (h *WsHandler) OnPong(socket *gws.Conn, payload []byte) {
 	log.Debug().Msg("on pong")
 	clientData := MustGetUserInfo(socket)
 	clientData.UpdateActiveTime()

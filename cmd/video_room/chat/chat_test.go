@@ -12,7 +12,7 @@ import (
 
 func TestBuildDailyRoom(t *testing.T) {
 	et := time.Now().Add(time.Minute * 3)
-	res, err := BuildDailyRoom("", nil, "", "", et)
+	res, err := BuildDailyRoom(nil, "", "", et)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,6 @@ func TestJwt2(t *testing.T) {
 		t.Log(tokenString)
 	}
 }
-
 func TestCheckRoomUserState(t *testing.T) {
 	caller, callee := "alice", "bob"
 	other1, other2, other3, other4 := "other1", "other2", "other3", "other4"

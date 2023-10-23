@@ -14,6 +14,7 @@ func main() {
 		Usage: "FreeFrom video chat room server",
 		Commands: []*cli.Command{
 			chat.ServiceCmd,
+			chat.DevCmd,
 		},
 	}
 	if err := app.Run(os.Args); err != nil {

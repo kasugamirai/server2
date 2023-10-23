@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"freefrom.space/nobot/cmd/internal"
+	"freefrom.space/nobot/cmd/video_room/chat/fsm"
+	"github.com/asynkron/protoactor-go/actor"
 	"net/http"
 	"os"
 	"os/signal"
@@ -115,6 +117,58 @@ var ServiceCmd = &cli.Command{
 	Action: CmdMain,
 }
 
+var DevCmd = &cli.Command{
+	Name:   "dev",
+	Usage:  "testing api",
+	Action: DevCmdAction,
+}
+
+func DevCmdAction(cliCtx *cli.Context) error {
+	internal.ConfigZeroLog()
+	//file, err := os.Create("trace.out")
+	//if err != nil {
+	//	return err
+	//}
+	//defer func(file *os.File) {
+	//	_ = file.Close()
+	//}(file)
+	//_ = trace.Start(file)
+	//defer trace.Stop()
+
+	system := actor.NewActorSystem()
+	props := actor.PropsFromProducer(fsm.NewRoomControllerProducer)
+	pid := system.Root.Spawn(props)
+	system.Root.Send(pid, &fsm.CreateRoomParam{CalleePubKey: "Roger"})
+	system.Root.Send(pid, &fsm.CreateRoomParam{CalleePubKey: "hello"})
+
+	if res, err := system.Root.RequestFuture(pid, &fsm.CreateRoomParam{CalleePubKey: "1"}, time.Second).Result(); err != nil {
+		return err
+	} else {
+		log.Info().Bool("r", res.(bool)).Msg("resp")
+	}
+
+	if res, err := system.Root.RequestFuture(pid, &fsm.CreateRoomParam{CalleePubKey: "12"}, time.Second).Result(); err != nil {
+		return err
+	} else {
+		log.Info().Bool("r", res.(bool)).Msg("resp")
+	}
+
+	go func() {
+		log.Info().Msg("goroutine start")
+		if res, err := system.Root.RequestFuture(pid, &fsm.CreateRoomParam{CalleePubKey: "123"}, time.Second).Result(); err != nil {
+			log.Err(err).Msg("request result err")
+		} else {
+			log.Info().Bool("r", res.(bool)).Msg("go routine resp")
+		}
+	}()
+
+	time.Sleep(time.Microsecond * 1000)
+	f := system.Root.PoisonFuture(pid)
+	_ = f.Wait()
+	system.Shutdown()
+	return nil
+}
+
 func CmdMain(cliCtx *cli.Context) error {
 	internal.ConfigZeroLog()
 	config := Config{
@@ -172,8 +226,11 @@ func CmdMain(cliCtx *cli.Context) error {
 	if config.AppMode == "dev" {
 		entClient = entClient.Debug() // 开启 DB的调试模式
 	}
+	system := actor.NewActorSystem()
+	//props := actor.PropsFromProducer(fsm.NewRoomControllerProducer)
+	//pid := system.Root.Spawn(props)
 
-	ws := NewWsServer(entClient)
+	ws := NewWsServer(entClient, system)
 	apiHandler := NewOgentHandler(config, entClient, db, ws)
 	ash := &AppSecurityHandler{}
 	ogentServer, err := ogent.NewServer(
