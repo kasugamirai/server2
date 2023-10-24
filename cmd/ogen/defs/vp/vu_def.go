@@ -147,3 +147,55 @@ func VpDefs(s *ogen.Spec) {
 			ToNamed(cc.PathVerifiedUsers),
 	)
 }
+
+func AppVersionDefs(s *ogen.Spec) {
+	s.AddNamedPathItems(
+		ogen.NewPathItem().
+			SetGet(ogen.NewOperation().
+				SetSummary("Get Latest App Versions").
+				SetDescription("Fetches the latest versions of the app for Android and iOS").
+				AddTags("App").
+				SetOperationID("GetLatestAppVersions").
+				AddNamedResponses(
+					ogen.NewResponse().
+						SetDescription("ok").
+						SetJSONContent(ogen.NewSchema().
+							AddRequiredProperties(
+								ogen.String().
+									SetDescription("latest android app version").
+									ToProperty("android_version"),
+								ogen.String().
+									SetDescription("latest ios app version").
+									ToProperty("ios_version"),
+							)).
+						ToNamed(bs.StatusCode(http.StatusOK)),
+				)).
+			SetPost(ogen.NewOperation().
+				SetSummary("Update App Versions").
+				SetDescription("Updates the latest versions of the app for Android and iOS in the database").
+				AddTags("App").
+				SetOperationID("UpdateAppVersions").
+				SetRequestBody(ogen.NewRequestBody().
+					SetJSONContent(ogen.NewSchema().
+						AddRequiredProperties(
+							ogen.String().
+								SetDescription("android app version").
+								ToProperty("android_version"),
+							ogen.String().
+								SetDescription("ios app version").
+								ToProperty("ios_version"),
+						)).SetDescription("New app versions data")).
+				AddNamedResponses(
+					ogen.NewResponse().
+						SetDescription("Version numbers updated successfully").
+						SetJSONContent(ogen.NewSchema().
+							AddRequiredProperties(
+								ogen.Bool().
+									SetDescription("operation ok").
+									ToProperty("ok"),
+							)).
+						ToNamed(bs.StatusCode(http.StatusOK)),
+				)).
+			ToNamed("/app/versions"),
+	)
+}

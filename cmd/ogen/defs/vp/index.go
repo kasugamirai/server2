@@ -55,6 +55,7 @@ func CreateSpec() *ogen.Spec {
 
 	ViDefs(s)
 	VpDefs(s)
+	AppVersionDefs(s)
 	// 所有模块共用的请求参数 等
 
 	// order matters, must be the last
