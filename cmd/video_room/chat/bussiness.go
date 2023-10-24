@@ -391,7 +391,7 @@ func HandleCreateChat(ctx context.Context, h *WsHandler, clientState *UserState,
 	if request.AvatarURL == "" {
 		request.AvatarURL = DefaultAvatarURL
 	}
-	clientState.SetAsCaller(newRoom.ID, &createdTime)
+	clientState.CreateRoom(newRoom.ID, &createdTime)
 
 	resp.Error = nil
 	resp.Content = &CreateChatOk{
@@ -479,7 +479,7 @@ func HandleAcceptChat(ctx context.Context, h *WsHandler, clientData *UserState,
 	// 通知主叫. 如果主叫不在线,按错误处理
 	if peerSock, exist := h.sessions.Load(tRoom.Caller); exist {
 		peerClientData := MustGetUserInfo(peerSock)
-		clientData.SetAsCallee(peerClientData.RoomState)
+		clientData.JoinRoom(peerClientData.Pubkey)
 		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
 	} else {
 		return defaultCatchAllErrResp, nil
@@ -547,7 +547,7 @@ func HandleEndChat(ctx context.Context, h *WsHandler, clientData *UserState,
 		Ok: false,
 	}
 
-	if clientData.RoomState == nil || clientData.RoomState.RoomID != int64(roomID) {
+	if clientData.RoomState != StateStarted {
 		return res, nil
 	}
 
@@ -595,7 +595,7 @@ func HandleRestoreCall(ctx context.Context, h *WsHandler, clientData *UserState,
 	// 从用户公钥, 获取用户当前状态: 是否在通话中. 是的话,重新生成token, 设置为online状态,恢复
 	// 无法恢复(房间不存在,房间已经结束) 返回false,用户需要发起新的呼叫请求
 
-	tRoom, err := h.DbClient.Room.Query().
+	_, err := h.DbClient.Room.Query().
 		Where(
 			room.StateIn(room.StateCreated, room.StateStarted),
 			room.EndedAtIsNil(),
@@ -613,18 +613,16 @@ func HandleRestoreCall(ctx context.Context, h *WsHandler, clientData *UserState,
 		return nil, err
 	}
 
-	var peerPubKey string
-	if tRoom.Caller == clientData.Pubkey {
-		peerPubKey = tRoom.Callee
-	} else {
-		peerPubKey = tRoom.Caller
-	}
-	if peerSock, exist := h.sessions.Load(peerPubKey); exist {
-		peerClientData := MustGetUserInfo(peerSock)
-		if peerClientData.RoomState != nil {
-			clientData.RoomState = peerClientData.RoomState
-		}
-	}
+	//var peerPubKey string
+	//if tRoom.Caller == clientData.Pubkey {
+	//	peerPubKey = tRoom.Callee
+	//} else {
+	//	peerPubKey = tRoom.Caller
+	//}
+	//
+	//if peerSock, exist := h.sessions.Load(peerPubKey); exist {
+	//	peerClientData := MustGetUserInfo(peerSock)
+	//}
 	expireTime := time.Now().Add(3 * time.Minute)
 	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
 	if request.AvatarURL == "" {
@@ -639,7 +637,11 @@ func HandleRestoreCall(ctx context.Context, h *WsHandler, clientData *UserState,
 func HandleSyncState(ctx context.Context, h *WsHandler, clientData *UserState,
 	request *SyncStateReq) (*SyncStateNotify, error) {
 	// 客户端发送ping消息, 服务器在pong消息中返回当前房间状态给客户端
-	return clientData.BuildRoomState(), nil
+	return &SyncStateNotify{
+		RoomState:    "",
+		PeerPingTime: 0,
+		PeerOnline:   false,
+	}, nil
 }
 
 var (

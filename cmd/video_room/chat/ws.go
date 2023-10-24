@@ -21,6 +21,10 @@ type (
 
 		System *actor.ActorSystem
 	}
+	IUserMgr interface {
+		UserOnline()
+		UserOffline()
+	}
 
 	WsServer struct {
 		handler  *WsHandler
@@ -51,46 +55,33 @@ func NewWsServer(entClient *chat.Client, system *actor.ActorSystem) *WsServer {
 }
 
 func (c *WsServer) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	// TODO Upgrade之后, 原来的resp writer会被hijack, 就不能再返回返回常规的http resp了,可以考虑
+	// 把检查URL 和校验参数放到upgrade之前进行
 	ws, err := c.upgrader.Upgrade(writer, request)
 	if err != nil {
 		log.Err(err).Msg("ws upgrade failed")
 		return
 	}
-	go func() {
-		// Blocking prevents the context from being GC.
-		ws.ReadLoop()
-	}()
+	go ws.ReadLoop() // on open, read msg loop, on close
 }
 
 func NewWsAuthorize(h *WsHandler) func(*http.Request, gws.SessionStorage) bool {
 	return func(request *http.Request, session gws.SessionStorage) bool {
 		// 检查客户端请求参数是否合法, 其余的状态检查在连接建立后再检查, 这样可以简化(统一)处理,方便客户端获取错误返回值
-		connUser, err := decodeConnUser(request)
+		userState, err := userStateFromRequest(request)
 		if err != nil {
-			log.Err(err).Msg("decode failed")
+			log.Err(err).Msg("create user state failed")
 			return false
 		}
-		if !connUser.Verify() {
-			log.Error().
-				Str("pubkey", connUser.Pubkey).
-				Msg("Verification failed for pubkey")
-			return false
-		}
-		if _, ok := h.sessions.Load(connUser.Pubkey); ok {
+
+		// 如果同一用户已经成功连接了, 拒绝同一公钥 新连接建立.
+		if _, ok := h.sessions.Load(userState.Pubkey); ok {
 			log.Info().Msg("same pubkey user already connected, reject new conn")
 			return false
 		}
-		session.Store(WsSessionKeyClientID, connUser)
+		// 保存连接参数到session store
+		session.Store(WsSessionKeyClientID, userState)
 		return true
-	}
-}
-
-func MustGetUserInfo(ws *gws.Conn) *UserState {
-	crReq, exist := ws.Session().Load(WsSessionKeyClientID)
-	if exist {
-		return crReq.(*UserState)
-	} else {
-		return nil
 	}
 }
 
@@ -99,11 +90,8 @@ func (h *WsHandler) OnOpen(ws *gws.Conn) {
 	// 连接建立之后, 即使断开重连,其 房间 状态也不会丢失
 	clientData := MustGetUserInfo(ws)
 	if clientData == nil {
-		ws.WriteClose(1000, []byte("server state exception"))
+		h.kickConn(ws, "never here")
 		return
-	}
-	if conn, ok := h.sessions.Load(clientData.Pubkey); ok {
-		conn.WriteClose(1000, []byte("close existing sock"))
 	}
 	h.sessions.Store(clientData.Pubkey, ws)
 
@@ -112,15 +100,9 @@ func (h *WsHandler) OnOpen(ws *gws.Conn) {
 
 	// 设置 读写超时时间, ping + 等待间隔
 	//_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
-	log.Info().
+	log.Debug().
 		Str("user", clientData.Pubkey).
 		Msg("ws opened")
-}
-
-func (h *WsHandler) KickConn(socket *gws.Conn, reason string) {
-	log.Info().
-		Msg("kick client")
-	socket.WriteClose(1000, []byte(reason))
 }
 
 func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
@@ -136,7 +118,6 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		log.Warn().Msg("ws conn param get failed")
 		return
 	}
-	clientData.UpdateActiveTime()
 
 	log.Info().
 		Str("user", clientData.Pubkey).
@@ -145,11 +126,11 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 
 	var strList []string
 	if err := json.Unmarshal(message.Bytes(), &strList); err != nil {
-		h.KickConn(socket, "invalid request format")
+		h.kickConn(socket, "invalid request format")
 		return
 	}
 	if len(strList) != 2 {
-		h.KickConn(socket, "invalid request format")
+		h.kickConn(socket, "invalid request format")
 		return
 	}
 
@@ -190,6 +171,7 @@ func (h *WsHandler) OnClose(socket *gws.Conn, err error) {
 	clientData := MustGetUserInfo(socket)
 	if clientData != nil {
 		clientData.OffLine()
+		// 从在线用户中删除
 		h.sessions.Delete(clientData.Pubkey)
 	}
 	log.Info().
@@ -205,8 +187,6 @@ func (h *WsHandler) OnPing(socket *gws.Conn, payload []byte) {
 			Str("user", clientData.Pubkey).
 			Msg("on ping")
 	}
-
-	clientData.UpdateActiveTime()
 
 	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
 		log.Err(err).Msg("Failed to set connection deadline")
@@ -238,6 +218,18 @@ func (h *WsHandler) OnPing(socket *gws.Conn, payload []byte) {
 
 func (h *WsHandler) OnPong(socket *gws.Conn, payload []byte) {
 	log.Debug().Msg("on pong")
-	clientData := MustGetUserInfo(socket)
-	clientData.UpdateActiveTime()
+}
+
+func (h *WsHandler) kickConn(socket *gws.Conn, reason string) {
+	log.Debug().Str("reason", reason).Msg("kick client")
+	socket.WriteClose(1000, []byte(reason))
+}
+
+func MustGetUserInfo(ws *gws.Conn) *UserState {
+	crReq, exist := ws.Session().Load(WsSessionKeyClientID)
+	if exist {
+		return crReq.(*UserState)
+	} else {
+		return nil
+	}
 }

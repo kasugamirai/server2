@@ -32,13 +32,24 @@ type (
 		actionLog    []RoomAction
 	}
 
+	RoomManagerActor struct {
+	}
+
 	CreateRoomParam struct {
 		CalleePubKey string
 	}
 )
 
+func NewRoomManagerProducer() actor.Actor {
+	rma := &RoomManagerActor{}
+	return rma
+}
+
 func NewRoomControllerProducer() actor.Actor {
 	return &RoomController{}
+}
+
+func (r RoomManagerActor) Receive(c actor.Context) {
 }
 
 func (rc *RoomController) Receive(c actor.Context) {

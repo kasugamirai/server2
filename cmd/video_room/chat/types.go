@@ -5,14 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/decred/dcrd/dcrec/secp256k1/v4/schnorr"
 	"github.com/go-playground/form/v4"
 	"github.com/go-playground/mold/v4/modifiers"
 	"github.com/go-playground/validator/v10"
 	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"net/http"
-	"sync"
 	"time"
 )
 
@@ -44,21 +45,17 @@ type (
 		// 运行时状态
 
 		// 创建/加入房间后的 room id.
-		ConnectedAt time.Time         `form:"-"` // ws连接时间
-		RoomState   *RuntimeRoomState `form:"-"` // 主叫创建房间时初始化此字段,被叫加入房间后,使用主叫创建的
+		PeerPubkey string
+		PeerOnline bool
+		RoomID     int64
+		RoomState  RoomState
+
+		ConnectedAt time.Time `form:"-"` // ws连接时间
+		CreatedAt   time.Time
+		StartedAt   time.Time
 	}
 
-	RuntimeRoomState struct {
-		mu sync.RWMutex
-
-		RoomID            int64
-		CallerWsOpen      bool      // 主叫是否在线( 以 on open/close消息为准,设置更新)
-		CalleeWsOpen      bool      // 被叫
-		CreatedAt         time.Time // (主叫)房间创建时间
-		StartedAt         time.Time // 被叫接听,通话开始时间
-		CallerLastMsgTime time.Time // 主叫最新 网络消息活动时间
-		CalleeLastMsgTime time.Time // 被叫最新 网络消息活动时间
-	}
+	RoomState string
 )
 
 var (
@@ -69,9 +66,16 @@ var (
 
 const (
 	WsSessionKeyClientID = "WsSessionKeyClientID"
+
+	StateCreated   RoomState = "created"
+	StateStarted   RoomState = "started"
+	StateEnded     RoomState = "ended"
+	StateRejected  RoomState = "rejected"
+	StateCancelled RoomState = "cancelled"
+	StateException RoomState = "exception"
 )
 
-func decodeConnUser(r *http.Request) (*UserState, error) {
+func userStateFromRequest(r *http.Request) (*UserState, error) {
 	req := &UserState{}
 	queryValues := r.URL.Query()
 
@@ -85,8 +89,18 @@ func decodeConnUser(r *http.Request) (*UserState, error) {
 		return nil, err
 	}
 
+	req.ConnectedAt = time.Now()
+	if !req.verify() {
+		log.Error().
+			Str("pubkey", req.Pubkey).
+			Msg("Verification failed for pubkey")
+		return nil, ErrSignatureInvalid
+	}
+
 	return req, nil
 }
+
+var ErrSignatureInvalid = errors.New("signature invalid")
 
 func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, error) {
 	pk, err := hex.DecodeString(pubkeyHex)
@@ -113,112 +127,19 @@ func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, err
 	return sig.Verify(h[:], pubkey), nil
 }
 
-func (cu *UserState) Init() {
-	cu.ConnectedAt = time.Now()
-}
-
-func (cu *UserState) Verify() bool {
+func (cu *UserState) verify() bool {
 	return true
 }
 
-func (cu *UserState) SetAsCaller(roomID int64, now *time.Time) {
-	cu.RoomState = &RuntimeRoomState{}
-	cu.RoomState.CreateRoom(roomID, now)
+func (cu *UserState) CreateRoom(roomID int64, now *time.Time) {
+	cu.RoomID = roomID
+	cu.CreatedAt = *now
 }
 
-func (cu *UserState) SetAsCallee(rrs *RuntimeRoomState) {
-	rrs.JoinRoom()
-	cu.RoomState = rrs
+func (cu *UserState) JoinRoom(callerKey string) {
+	cu.RoomState = StateStarted
+	cu.PeerPubkey = callerKey
 }
 
 func (cu *UserState) OffLine() {
-	cu.RoomState.OffLine(cu.Role)
-}
-
-func (cu *UserState) UpdateActiveTime() {
-	if cu.Role == CallRoleCaller {
-		cu.RoomState.UpdateCallerPingTime()
-	} else if cu.Role == CallRoleCallee {
-		cu.RoomState.UpdateCalleePingTime()
-	}
-}
-
-func (cu *UserState) BuildRoomState() *SyncStateNotify {
-	return cu.RoomState.BuildRoomState()
-}
-
-func (rrs *RuntimeRoomState) CreateRoom(roomID int64, now *time.Time) {
-	if rrs == nil {
-		return
-	}
-	rrs.mu.Lock()
-	defer rrs.mu.Unlock()
-
-	rrs.RoomID = roomID
-	rrs.CallerWsOpen = true
-
-	rrs.CreatedAt = *now
-	rrs.CallerLastMsgTime = *now
-}
-
-func (rrs *RuntimeRoomState) JoinRoom() {
-	if rrs == nil {
-		return
-	}
-	rrs.mu.Lock()
-	defer rrs.mu.Unlock()
-
-	now := time.Now()
-	rrs.StartedAt = now
-	rrs.CalleeLastMsgTime = now
-	rrs.CalleeWsOpen = true
-}
-
-func (rrs *RuntimeRoomState) UpdateCallerPingTime() {
-	if rrs == nil {
-		return
-	}
-	rrs.mu.Lock()
-	defer rrs.mu.Unlock()
-
-	rrs.CallerLastMsgTime = time.Now()
-}
-
-func (rrs *RuntimeRoomState) UpdateCalleePingTime() {
-	if rrs == nil {
-		return
-	}
-	rrs.mu.Lock()
-	defer rrs.mu.Unlock()
-
-	rrs.CalleeLastMsgTime = time.Now()
-}
-
-func (rrs *RuntimeRoomState) OffLine(role CallRole) {
-	if rrs == nil {
-		return
-	}
-	rrs.mu.Lock()
-	defer rrs.mu.Unlock()
-
-	if role == CallRoleCaller {
-		rrs.CallerWsOpen = false
-	} else if role == CallRoleCallee {
-		rrs.CalleeWsOpen = false
-	}
-}
-
-func (rrs *RuntimeRoomState) BuildRoomState() *SyncStateNotify {
-	if rrs == nil {
-		return nil
-	}
-	rrs.mu.RLock()
-	defer rrs.mu.RUnlock()
-
-	//now := time.Now()
-
-	resp := &SyncStateNotify{}
-	//resp.CallerPingTime = int64(now.Sub(rrs.CallerLastMsgTime).Seconds())
-
-	return resp
 }
