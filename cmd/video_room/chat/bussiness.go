@@ -478,7 +478,7 @@ func HandleAcceptChat(ctx context.Context, h *WsHandler, clientData *UserState,
 
 	// 通知主叫. 如果主叫不在线,按错误处理
 	if peerSock, exist := h.sessions.Load(tRoom.Caller); exist {
-		peerClientData := MustGetUserInfo(peerSock)
+		peerClientData := MustGetUserState(peerSock)
 		clientData.JoinRoom(peerClientData.Pubkey)
 		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
 	} else {
@@ -621,7 +621,7 @@ func HandleRestoreCall(ctx context.Context, h *WsHandler, clientData *UserState,
 	//}
 	//
 	//if peerSock, exist := h.sessions.Load(peerPubKey); exist {
-	//	peerClientData := MustGetUserInfo(peerSock)
+	//	peerClientData := MustGetUserState(peerSock)
 	//}
 	expireTime := time.Now().Add(3 * time.Minute)
 	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错

@@ -88,21 +88,58 @@ func NewWsAuthorize(h *WsHandler) func(*http.Request, gws.SessionStorage) bool {
 func (h *WsHandler) OnOpen(ws *gws.Conn) {
 	// 确保一个用户只能有一个活跃的ws连接.
 	// 连接建立之后, 即使断开重连,其 房间 状态也不会丢失
-	clientData := MustGetUserInfo(ws)
-	if clientData == nil {
+	userState := MustGetUserState(ws)
+	if userState == nil {
 		h.kickConn(ws, "never here")
 		return
 	}
-	h.sessions.Store(clientData.Pubkey, ws)
+	h.sessions.Store(userState.Pubkey, ws)
 
-	//var ticker *time.Ticker = time.NewTicker(time.Second * 1)
-	//ticker.Stop()
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	go func() {
+		ticker := time.NewTicker(time.Second * 1)
+		tickerCounter := 0
+		for {
+			select {
+			case <-ticker.C:
+				tickerCounter += 1
+				userState.Tick(tickerCounter)
+				log.Info().
+					Str("pubkey", userState.Pubkey).
+					Str("state", string(userState.RoomState)).
+					Msg("ws ticker")
+			case <-cancelCtx.Done():
+				log.Info().Msg("ws closed, ctx cancel, break loop and stop ticker")
+				ticker.Stop()
+				return
+			}
+		}
+	}()
+	userState.close = func() {
+		log.Info().Msg("close ticker with cancel")
+		cancel()
+	}
 
 	// 设置 读写超时时间, ping + 等待间隔
 	//_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
 	log.Debug().
-		Str("user", clientData.Pubkey).
+		Str("user", userState.Pubkey).
 		Msg("ws opened")
+}
+
+func (h *WsHandler) OnClose(socket *gws.Conn, err error) {
+	clientData := MustGetUserState(socket)
+	if clientData != nil {
+		// 关闭定时器
+		clientData.close()
+		clientData.OffLine()
+		// 从在线用户中删除
+		h.sessions.Delete(clientData.Pubkey)
+	}
+	log.Info().
+		Str("user", clientData.Pubkey).
+		Str("reason", err.Error()).
+		Msg("ws on close")
 }
 
 func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
@@ -113,7 +150,7 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		h.OnPing(socket, nil)
 		return
 	}
-	clientData := MustGetUserInfo(socket)
+	clientData := MustGetUserState(socket)
 	if clientData == nil {
 		log.Warn().Msg("ws conn param get failed")
 		return
@@ -167,21 +204,8 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 	}
 }
 
-func (h *WsHandler) OnClose(socket *gws.Conn, err error) {
-	clientData := MustGetUserInfo(socket)
-	if clientData != nil {
-		clientData.OffLine()
-		// 从在线用户中删除
-		h.sessions.Delete(clientData.Pubkey)
-	}
-	log.Info().
-		Str("user", clientData.Pubkey).
-		Str("reason", err.Error()).
-		Msg("ws on close")
-}
-
 func (h *WsHandler) OnPing(socket *gws.Conn, payload []byte) {
-	clientData := MustGetUserInfo(socket)
+	clientData := MustGetUserState(socket)
 	if clientData != nil {
 		log.Info().
 			Str("user", clientData.Pubkey).
@@ -225,7 +249,7 @@ func (h *WsHandler) kickConn(socket *gws.Conn, reason string) {
 	socket.WriteClose(1000, []byte(reason))
 }
 
-func MustGetUserInfo(ws *gws.Conn) *UserState {
+func MustGetUserState(ws *gws.Conn) *UserState {
 	crReq, exist := ws.Session().Load(WsSessionKeyClientID)
 	if exist {
 		return crReq.(*UserState)

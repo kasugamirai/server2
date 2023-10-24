@@ -14,12 +14,8 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"net/http"
+	"sync"
 	"time"
-)
-
-const (
-	CallRoleCaller CallRole = "caller"
-	CallRoleCallee CallRole = "callee"
 )
 
 type (
@@ -53,6 +49,9 @@ type (
 		ConnectedAt time.Time `form:"-"` // ws连接时间
 		CreatedAt   time.Time
 		StartedAt   time.Time
+
+		mu    sync.Mutex
+		close func()
 	}
 
 	RoomState string
@@ -66,6 +65,9 @@ var (
 
 const (
 	WsSessionKeyClientID = "WsSessionKeyClientID"
+
+	CallRoleCaller CallRole = "caller"
+	CallRoleCallee CallRole = "callee"
 
 	StateCreated   RoomState = "created"
 	StateStarted   RoomState = "started"
@@ -127,19 +129,23 @@ func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, err
 	return sig.Verify(h[:], pubkey), nil
 }
 
-func (cu *UserState) verify() bool {
+func (us *UserState) verify() bool {
 	return true
 }
 
-func (cu *UserState) CreateRoom(roomID int64, now *time.Time) {
-	cu.RoomID = roomID
-	cu.CreatedAt = *now
+func (us *UserState) Tick(counter int) {
+
 }
 
-func (cu *UserState) JoinRoom(callerKey string) {
-	cu.RoomState = StateStarted
-	cu.PeerPubkey = callerKey
+func (us *UserState) CreateRoom(roomID int64, now *time.Time) {
+	us.RoomID = roomID
+	us.CreatedAt = *now
 }
 
-func (cu *UserState) OffLine() {
+func (us *UserState) JoinRoom(callerKey string) {
+	us.RoomState = StateStarted
+	us.PeerPubkey = callerKey
+}
+
+func (us *UserState) OffLine() {
 }
