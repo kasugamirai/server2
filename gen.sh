@@ -53,6 +53,12 @@ function ogen_ogm_code_gen() {
         echo "ogen ogm code gen ok" || echo 'ogen ogm code gen failed'
 }
 
+function ogen_ogm_code_gen_vip_version() {
+    gum spin --show-output --spinner dot --title "Running ogen ogm ..." \
+        -- go run cmd/ogen/ogm.go -s vp &&
+        echo "ogen ogm code gen ok" || echo 'ogen ogm code gen failed'
+}
+
 function entgo_code_gen() {
     local target=$1
     gum spin --show-output --spinner dot --title "Generating entgo Code..." \
@@ -73,6 +79,7 @@ EOF
             "entgo code gen chat" \
             "GraphQL code gen" \
             "Run ogen ogm for chat" \
+            "Run ogen ogm for vip & version" \
             "quit")
     else
         action="entgo code gen"
@@ -93,6 +100,9 @@ EOF
             ;;
         "Run ogen ogm for chat")
             ogen_ogm_code_gen
+            ;;
+        "Run ogen ogm for vip & version" )
+            ogen_ogm_code_gen_vip_version
             ;;
         "quit")
             exit

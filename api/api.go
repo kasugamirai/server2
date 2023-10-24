@@ -200,7 +200,7 @@ func BotMain() {
 	<-gracefulShutdown
 }
 
-func ProcessDMEvent(relayPool *nostr.SimplePool, db *nutsdb.DB, event *nostr.Event) {
+func ProcessDMEvent(relayPool *nostr.SimplePool, db *nutsdb.DB, event nostr.IncomingEvent) {
 	log.Info().
 		Str("id", event.ID).
 		Str("content", event.Content).
