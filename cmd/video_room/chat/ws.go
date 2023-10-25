@@ -14,16 +14,13 @@ import (
 type (
 	WsHandler struct {
 		// 本服务器当前连接的 conn, key是用户公钥, hex格式
-		sessions *gws.ConcurrentMap[string, *gws.Conn]
+		//sessions *gws.ConcurrentMap[string, *gws.Conn]
 
 		// 房间 状态 当前只在db中维护更新
-		DbClient *chat.Client
+		//DbClient *chat.Client
+		roomUserMgr *RoomUserMgr
 
 		System *actor.ActorSystem
-	}
-	IUserMgr interface {
-		UserOnline()
-		UserOffline()
 	}
 
 	WsServer struct {
@@ -33,15 +30,16 @@ type (
 )
 
 const (
-	PingInterval = 30 * time.Second
+	PingInterval = 10 * time.Second
 	PingWait     = 20 * time.Second
 )
 
 func NewWsServer(entClient *chat.Client, system *actor.ActorSystem) *WsServer {
 	handler := &WsHandler{
-		sessions: gws.NewConcurrentMap[string, *gws.Conn](16),
-		DbClient: entClient,
-		System:   system,
+		//sessions: gws.NewConcurrentMap[string, *gws.Conn](16),
+		//DbClient: entClient,
+		roomUserMgr: NewRoomUserMgr(entClient),
+		System:      system,
 	}
 	wsUpgrader := gws.NewUpgrader(handler, &gws.ServerOption{
 		ReadAsyncEnabled: false,
@@ -75,7 +73,7 @@ func NewWsAuthorize(h *WsHandler) func(*http.Request, gws.SessionStorage) bool {
 		}
 
 		// 如果同一用户已经成功连接了, 拒绝同一公钥 新连接建立.
-		if _, ok := h.sessions.Load(userState.Pubkey); ok {
+		if h.roomUserMgr.IsUserOnline(userState.Pubkey) {
 			log.Info().Msg("same pubkey user already connected, reject new conn")
 			return false
 		}
@@ -88,58 +86,13 @@ func NewWsAuthorize(h *WsHandler) func(*http.Request, gws.SessionStorage) bool {
 func (h *WsHandler) OnOpen(ws *gws.Conn) {
 	// 确保一个用户只能有一个活跃的ws连接.
 	// 连接建立之后, 即使断开重连,其 房间 状态也不会丢失
-	userState := MustGetUserState(ws)
-	if userState == nil {
-		h.kickConn(ws, "never here")
-		return
-	}
-	h.sessions.Store(userState.Pubkey, ws)
-
-	cancelCtx, cancel := context.WithCancel(context.Background())
-	go func() {
-		ticker := time.NewTicker(time.Second * 1)
-		tickerCounter := 0
-		for {
-			select {
-			case <-ticker.C:
-				tickerCounter += 1
-				userState.Tick(tickerCounter)
-				log.Info().
-					Str("pubkey", userState.Pubkey).
-					Str("state", string(userState.RoomState)).
-					Msg("ws ticker")
-			case <-cancelCtx.Done():
-				log.Info().Msg("ws closed, ctx cancel, break loop and stop ticker")
-				ticker.Stop()
-				return
-			}
-		}
-	}()
-	userState.close = func() {
-		log.Info().Msg("close ticker with cancel")
-		cancel()
-	}
-
+	h.roomUserMgr.UserOnline(ws)
 	// 设置 读写超时时间, ping + 等待间隔
-	//_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
-	log.Debug().
-		Str("user", userState.Pubkey).
-		Msg("ws opened")
+	_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
 }
 
 func (h *WsHandler) OnClose(socket *gws.Conn, err error) {
-	clientData := MustGetUserState(socket)
-	if clientData != nil {
-		// 关闭定时器
-		clientData.close()
-		clientData.OffLine()
-		// 从在线用户中删除
-		h.sessions.Delete(clientData.Pubkey)
-	}
-	log.Info().
-		Str("user", clientData.Pubkey).
-		Str("reason", err.Error()).
-		Msg("ws on close")
+	h.roomUserMgr.UserOffline(socket)
 }
 
 func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
@@ -156,11 +109,6 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		return
 	}
 
-	log.Info().
-		Str("user", clientData.Pubkey).
-		Str("role", string(clientData.Role)).
-		Msg("ws on msg")
-
 	var strList []string
 	if err := json.Unmarshal(message.Bytes(), &strList); err != nil {
 		h.kickConn(socket, "invalid request format")
@@ -171,10 +119,10 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		return
 	}
 
-	// TODO handle timeout here
+	// TODO timeout here
 	ctx := context.Background()
 
-	resp, err := HandleRequest(ctx, h, clientData, strList[0], strList[1])
+	resp, err := HandleRequest(ctx, h, socket, clientData, strList[0], strList[1])
 	if err == nil {
 		if err := socket.WriteMessage(message.Opcode, resp); err == nil {
 			log.Info().
@@ -206,11 +154,7 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 
 func (h *WsHandler) OnPing(socket *gws.Conn, payload []byte) {
 	clientData := MustGetUserState(socket)
-	if clientData != nil {
-		log.Info().
-			Str("user", clientData.Pubkey).
-			Msg("on ping")
-	}
+	log.Debug().Str("user", clientData.Pubkey).Msg("on ping")
 
 	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
 		log.Err(err).Msg("Failed to set connection deadline")
@@ -220,24 +164,26 @@ func (h *WsHandler) OnPing(socket *gws.Conn, payload []byte) {
 	if err := socket.WritePong([]byte("pong")); err != nil {
 		log.Err(err).Msg("Failed to send pong response")
 	}
-	ctx := context.Background()
-	req := &SyncStateReq{}
 
-	if resp, err := HandleSyncState(ctx, h, clientData, req); err == nil {
-		var wsResp = WsResponse{
-			Cmd:  CmdSyncState,
-			Ok:   true,
-			Data: resp,
+	/*
+		ctx := context.Background()
+		req := &SyncStateReq{}
+		if resp, err := HandleSyncState(ctx, h, clientData, req); err == nil {
+			var wsResp = WsResponse{
+				Cmd:  CmdSyncState,
+				Ok:   true,
+				Data: resp,
+			}
+			respBuf, err := json.Marshal(wsResp)
+			if err != nil {
+				log.Err(err).Msg("response json marshal error")
+				return
+			}
+			if err = socket.WriteMessage(gws.OpcodeText, respBuf); err != nil {
+				log.Err(err).Msg("write msg failed")
+			}
 		}
-		respBuf, err := json.Marshal(wsResp)
-		if err != nil {
-			log.Err(err).Msg("response json marshal error")
-			return
-		}
-		if err = socket.WriteMessage(gws.OpcodeText, respBuf); err != nil {
-			log.Err(err).Msg("write msg failed")
-		}
-	}
+	*/
 }
 
 func (h *WsHandler) OnPong(socket *gws.Conn, payload []byte) {
@@ -250,10 +196,9 @@ func (h *WsHandler) kickConn(socket *gws.Conn, reason string) {
 }
 
 func MustGetUserState(ws *gws.Conn) *UserState {
-	crReq, exist := ws.Session().Load(WsSessionKeyClientID)
-	if exist {
+	if crReq, exist := ws.Session().Load(WsSessionKeyClientID); exist {
 		return crReq.(*UserState)
 	} else {
-		return nil
+		panic("user state not in session storage")
 	}
 }

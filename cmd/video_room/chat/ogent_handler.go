@@ -18,7 +18,7 @@ type OgentHandler struct {
 
 func (o OgentHandler) GetRoomState(ctx context.Context) ([]ogent.GetRoomStateOKItem, error) {
 	var respList []ogent.GetRoomStateOKItem
-	o.Ws.handler.sessions.Range(func(key string, value *gws.Conn) bool {
+	o.Ws.handler.roomUserMgr.onlineUsers.Range(func(key string, value *gws.Conn) bool {
 		var e jx.Encoder
 		e.Str(key)
 		s1 := e.Bytes()
