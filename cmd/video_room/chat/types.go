@@ -246,7 +246,9 @@ func (m *RoomUserMgr) AcceptChat(ctx context.Context, userState *UserState,
 
 	now := time.Now()
 	peerUserState := MustGetUserState(peerSock)
-	userState.JoinRoom(peerUserState, &now)
+	if !userState.JoinRoom(peerUserState, &now) {
+		return defaultCatchAllErrResp, nil
+	}
 	SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
 
 	// 参数有效后, 更新db状态
@@ -531,21 +533,22 @@ func (us *UserState) OnJoinRoom(joinTime *time.Time) bool {
 	return true
 }
 
-func (us *UserState) JoinRoom(peerUser *UserState, now *time.Time) {
+func (us *UserState) JoinRoom(peerUser *UserState, now *time.Time) bool {
 	us.mu.Lock()
 	defer us.mu.Unlock()
 	if us.RoomState != StateInit {
 		log.Warn().Msg("user room state should be init when call join")
-		return
+		return false
 	}
 	if !peerUser.OnJoinRoom(now) {
 		log.Warn().Msg("join peer user failed")
-		return
+		return false
 	}
 
 	us.RoomState = StateStarted
 	us.PeerPubkey = peerUser.Pubkey
 	us.StartedAt = *now
+	return true
 }
 
 func (us *UserState) CanCancel() bool {
