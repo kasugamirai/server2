@@ -30,7 +30,9 @@ type RoomUserMgr struct {
 }
 
 const (
-	CallerAutoTimeoutSeconds = 30 // 主叫30秒钟未 得到回应,自动挂断
+	CallerAutoTimeoutSeconds = 30 // 主叫30秒钟未得到回应,自动挂断
+	// DailyTokenExpireTimeSeconds 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
+	DailyTokenExpireTimeSeconds = 60
 )
 
 func NewRoomUserMgr(entClient *chat.Client) *RoomUserMgr {
@@ -40,7 +42,12 @@ func NewRoomUserMgr(entClient *chat.Client) *RoomUserMgr {
 	}
 }
 
-// UserOnline on open
+func (m *RoomUserMgr) IsUserOnline(pubkey string) bool {
+	_, ok := m.onlineUsers.Load(pubkey)
+	return ok
+}
+
+// UserOnline on open 时调用
 func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 	userState := MustGetUserState(wsc)
 
@@ -53,16 +60,24 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 		Msg("ws opened")
 }
 
+// UserOffline on close 用户断开连接时执行
 func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
-	clientData := MustGetUserState(wsc)
-	if clientData != nil {
-		clientData.OffLine()
-		// 从在线用户中删除
-		m.onlineUsers.Delete(clientData.Pubkey)
-	}
+	userState := MustGetUserState(wsc)
+	// 从在线用户中删除
+	m.onlineUsers.Delete(userState.Pubkey)
+
+	// 按照设计, 聊天开始后,用户意外断线需要保存状态,以便重连
+	//if userState.RoomState == StateStarted {}
+
+	userState.OffLine()
 	log.Info().
-		Str("user", clientData.Pubkey).
+		Str("user", userState.Pubkey).
 		Msg("ws on close")
+}
+
+func (m *RoomUserMgr) getPeerUser(userState *UserState) {
+	//if peerSock, exist := m.onlineUsers.Load(userState.PeerPubkey); exist {
+	//}
 }
 
 // TimeoutCheck 主叫 开始呼叫30秒之后, 如果没有接通 或者拒绝,则超时结束.
@@ -71,15 +86,10 @@ func (m *RoomUserMgr) TimeoutCheck(wsc *gws.Conn, userState *UserState) {
 
 }
 
-func (m *RoomUserMgr) IsUserOnline(pubkey string) bool {
-	_, ok := m.onlineUsers.Load(pubkey)
-	return ok
-}
-
 func (m *RoomUserMgr) CreateCall(ctx context.Context,
 	userState *UserState, request *CreateChatReq) (*CreateChatRes, error) {
 
-	// 被叫不能是自己
+	// 检查参数 被叫不能是自己
 	if userState.Pubkey == request.PeerPubkey {
 		return nil, ErrBadRequestValidate
 	}
@@ -102,24 +112,24 @@ func (m *RoomUserMgr) CreateCall(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
+
 	// 检查 主叫 被叫 当前的状态
 	status := CheckRoomUserState(activeRoomList, userState.Pubkey, request.PeerPubkey)
 	switch status {
 	case UrsCallerNotAvailable:
 		// TODO 临时禁用 重复创建房间检查
-		//resp.Error.Code = int(status)
-		//resp.Error.ToastKey = "video_call_toast_device_block"
-		//return resp, nil
+		resp.Error.Code = int(status)
+		resp.Error.ToastKey = "video_call_toast_device_block"
+		return resp, nil
 	case UrsCalleeNotAvailable:
-		//resp.Error.Code = int(status)
-		//resp.Error.ToastKey = "video_call_toast_on_call_block"
-		//return resp, nil
+		resp.Error.Code = int(status)
+		resp.Error.ToastKey = "video_call_toast_on_call_block"
+		return resp, nil
 	case UrsAllOk:
 	}
 
 	createdTime := time.Now()
-	// 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
-	expiredTime := createdTime.Add(3 * time.Minute)
+	expiredTime := createdTime.Add(DailyTokenExpireTimeSeconds * time.Second)
 	dailyRoomInfo, err := BuildDailyRoom(userState, request.DisplayName,
 		request.AvatarURL, expiredTime)
 	if err != nil {
@@ -141,14 +151,9 @@ func (m *RoomUserMgr) CreateCall(ctx context.Context,
 		return nil, err
 	}
 
-	roomID := strconv.FormatInt(newRoom.ID, 10)
-
-	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
-	if request.AvatarURL == "" {
-		request.AvatarURL = DefaultAvatarURL
-	}
 	userState.CreateRoom(newRoom.ID, &createdTime)
 
+	roomID := strconv.FormatInt(newRoom.ID, 10)
 	resp.Error = nil
 	resp.Content = &CreateChatOk{
 		RoomID:           roomID,
@@ -234,18 +239,20 @@ func (m *RoomUserMgr) AcceptChat(ctx context.Context, userState *UserState,
 	}
 
 	// 通知主叫. 如果主叫不在线,按错误处理
-	if peerSock, exist := m.onlineUsers.Load(tRoom.Caller); exist {
-		peerClientData := MustGetUserState(peerSock)
-		userState.JoinRoom(peerClientData.Pubkey)
-		SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
-	} else {
+	peerSock, exist := m.onlineUsers.Load(tRoom.Caller)
+	if !exist {
 		return defaultCatchAllErrResp, nil
 	}
+
+	now := time.Now()
+	peerUserState := MustGetUserState(peerSock)
+	userState.JoinRoom(peerUserState, &now)
+	SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
 
 	// 参数有效后, 更新db状态
 	err = m.dbClient.Room.UpdateOne(tRoom).
 		SetState(room.StateStarted).
-		SetStartedAt(time.Now()).
+		SetStartedAt(now).
 		Exec(ctx)
 	if err != nil {
 		return nil, err
@@ -381,10 +388,6 @@ func (m *RoomUserMgr) RestoreCall(ctx context.Context, userState *UserState,
 	//	peerClientData := MustGetUserState(peerSock)
 	//}
 	expireTime := time.Now().Add(3 * time.Minute)
-	// 客户端获取不到 avatar url的时候,设置一个默认值,否则 AT的sdk会因为没有头像而报错
-	if request.AvatarURL == "" {
-		request.AvatarURL = DefaultAvatarURL
-	}
 
 	res.Ok = true
 	res.TokenExpiredTime = expireTime.Unix()
@@ -392,8 +395,6 @@ func (m *RoomUserMgr) RestoreCall(ctx context.Context, userState *UserState,
 }
 
 type (
-	CallRole string
-
 	Config struct {
 		AppMode   string
 		DbURL     string
@@ -404,12 +405,16 @@ type (
 		ApiPrefix string
 	}
 
-	UserState struct {
+	UserReqParam struct {
 		// ws连接时, 客户端上传的基础信息. 通过校验后才能成功建立ws连接
 		Pubkey    string   `validate:"required,hexadecimal,len=64" form:"pubkey"`
 		TimeStamp int64    `validate:"required,gt=0" form:"timestamp"`
 		Sign      string   `validate:"required,base64" form:"sign"`
 		Role      CallRole `validate:"required,oneof=caller callee" form:"role"`
+	}
+
+	UserState struct {
+		UserReqParam
 
 		// 运行时状态
 		// 创建/加入房间后的 room id.
@@ -425,13 +430,8 @@ type (
 		mu sync.Mutex
 	}
 
+	CallRole  string
 	RoomState string
-)
-
-var (
-	formDecoder = form.NewDecoder()
-	validate    = validator.New()
-	conform     = modifiers.New()
 )
 
 const (
@@ -440,6 +440,7 @@ const (
 	CallRoleCaller CallRole = "caller"
 	CallRoleCallee CallRole = "callee"
 
+	StateInit      RoomState = "" // 用户连上ws之后,还未发送第一个创建房间/加入/拒绝房间的命令之前
 	StateCreated   RoomState = "created"
 	StateStarted   RoomState = "started"
 	StateEnded     RoomState = "ended"
@@ -449,9 +450,8 @@ const (
 )
 
 func userStateFromRequest(r *http.Request) (*UserState, error) {
-	req := &UserState{}
+	req := &UserReqParam{}
 	queryValues := r.URL.Query()
-
 	if err := formDecoder.Decode(req, queryValues); err != nil {
 		return nil, err
 	}
@@ -461,16 +461,13 @@ func userStateFromRequest(r *http.Request) (*UserState, error) {
 	if err := validate.Struct(req); err != nil {
 		return nil, err
 	}
-
-	req.ConnectedAt = time.Now()
 	if !req.verify() {
-		log.Error().
-			Str("pubkey", req.Pubkey).
-			Msg("Verification failed for pubkey")
+		log.Error().Str("pubkey", req.Pubkey).Msg("Verification failed for pubkey")
 		return nil, ErrSignatureInvalid
 	}
-
-	return req, nil
+	userState := &UserState{UserReqParam: *req}
+	userState.Init()
+	return userState, nil
 }
 
 var ErrSignatureInvalid = errors.New("signature invalid")
@@ -500,8 +497,13 @@ func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, err
 	return sig.Verify(h[:], pubkey), nil
 }
 
-func (us *UserState) verify() bool {
+func (us *UserReqParam) verify() bool {
 	return true
+}
+
+func (us *UserState) Init() {
+	us.ConnectedAt = time.Now()
+	us.RoomState = StateInit
 }
 
 // OffLine ws close的调用
@@ -509,16 +511,47 @@ func (us *UserState) OffLine() {
 }
 
 func (us *UserState) CreateRoom(roomID int64, now *time.Time) {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
 	us.RoomID = roomID
+	us.RoomState = StateCreated
 	us.CreatedAt = *now
 }
 
-func (us *UserState) JoinRoom(callerKey string) {
+func (us *UserState) OnJoinRoom(joinTime *time.Time) bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	if us.RoomState != StateCreated {
+		log.Warn().Msg("user room state should be created when callee join")
+		return false
+	}
 	us.RoomState = StateStarted
-	us.PeerPubkey = callerKey
+	us.StartedAt = *joinTime
+	return true
+}
+
+func (us *UserState) JoinRoom(peerUser *UserState, now *time.Time) {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	if us.RoomState != StateInit {
+		log.Warn().Msg("user room state should be init when call join")
+		return
+	}
+	if !peerUser.OnJoinRoom(now) {
+		log.Warn().Msg("join peer user failed")
+		return
+	}
+
+	us.RoomState = StateStarted
+	us.PeerPubkey = peerUser.Pubkey
+	us.StartedAt = *now
 }
 
 func (us *UserState) CanCancel() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
 	if us.RoomState == StateCreated {
 		return true
 	}
@@ -526,5 +559,19 @@ func (us *UserState) CanCancel() bool {
 }
 
 func (us *UserState) Cancel() {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState == StateCreated {
+		log.Warn().Msg("user room state should be created when cancel")
+		return
+	}
+
 	us.RoomState = StateCancelled
 }
+
+var (
+	formDecoder = form.NewDecoder()
+	validate    = validator.New()
+	conform     = modifiers.New()
+)

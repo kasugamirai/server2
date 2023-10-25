@@ -92,6 +92,7 @@ func (h *WsHandler) OnOpen(ws *gws.Conn) {
 }
 
 func (h *WsHandler) OnClose(socket *gws.Conn, err error) {
+	// note: write失败时 此回调也会被调用
 	h.roomUserMgr.UserOffline(socket)
 }
 
