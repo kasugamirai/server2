@@ -6,8 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
 func TestBuildDailyRoom(t *testing.T) {
@@ -34,32 +32,6 @@ func TestTimestamp(t *testing.T) {
 	t.Logf("unix: %d, milli: %d, micro: %d, nano: %d\n", t1, t2, t3, t4)
 }
 
-func TestJwt2(t *testing.T) {
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub":          "meet.freefrom.club",
-		"iss":          "freefrom",
-		"aud":          "freefrom_meet",
-		"exp":          1,
-		"maxOccupants": 10,
-		"context": map[string]any{
-			"user": map[string]any{
-				"meetRoomRole": "1",
-				"name":         "test",
-				"avatar":       "https://meet.freefrom.club/images/avatar.png",
-				"id":           "1224152344889458690",
-			},
-		},
-		"room": "36878662955",
-	})
-
-	decodedSecret := MustDecodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
-	tokenString, err := token.SignedString(decodedSecret)
-	if err != nil {
-		t.Fatal(err)
-	} else {
-		t.Log(tokenString)
-	}
-}
 func TestCheckRoomUserState(t *testing.T) {
 	caller, callee := "alice", "bob"
 	other1, other2, other3, other4 := "other1", "other2", "other3", "other4"

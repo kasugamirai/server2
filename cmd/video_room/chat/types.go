@@ -133,8 +133,13 @@ func (us *UserState) verify() bool {
 	return true
 }
 
+// Tick ws连接活跃时, 间隔 (一秒)定时器消息.
 func (us *UserState) Tick(counter int) {
 
+}
+
+// OffLine ws close的调用
+func (us *UserState) OffLine() {
 }
 
 func (us *UserState) CreateRoom(roomID int64, now *time.Time) {
@@ -145,7 +150,4 @@ func (us *UserState) CreateRoom(roomID int64, now *time.Time) {
 func (us *UserState) JoinRoom(callerKey string) {
 	us.RoomState = StateStarted
 	us.PeerPubkey = callerKey
-}
-
-func (us *UserState) OffLine() {
 }

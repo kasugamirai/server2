@@ -2,13 +2,11 @@ package chat
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"freefrom.space/nobot/chat"
 	"freefrom.space/nobot/chat/room"
 	"github.com/carlmjohnson/requests"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
 	"strconv"
@@ -644,19 +642,6 @@ func HandleSyncState(ctx context.Context, h *WsHandler, clientData *UserState,
 	}, nil
 }
 
-var (
-	// 密钥 key，当前环境固定值
-	decodedSecret = MustDecodeBase64("MTIzZGY0MzU0MzI1c2FmZHNhZmRuYnJlczI0NTQzMWlndWh4Y3ZyeXNkYWdmc2RnZmRnZmRzdmh0cmo=")
-)
-
-func MustDecodeBase64(encodedString string) []byte {
-	decoded, err := base64.StdEncoding.DecodeString(encodedString)
-	if err != nil {
-		panic(err)
-	}
-	return decoded
-}
-
 const (
 	DailyURLBase = "https://api.daily.co/v1/"
 	DailyRooms   = DailyURLBase + "rooms/"
@@ -707,27 +692,4 @@ func BuildDailyRoom(connUser *UserState, name, avatar string,
 		return nil, err
 	}
 	return &res, nil
-}
-
-func BuildAllThinkerToken(roomID string, connUser *UserState, name, avatar string,
-	expireTime time.Time) (string, error) {
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub":          "meet.freefrom.club", // 视频服务域名（可含端口），当前环境固定值
-		"iss":          "freefrom",           // Issuer：业务发起端id-双方商定好的标识符，当前环境固定值
-		"aud":          "freefrom_meet",      // Audience：视频服务接收端id-双方商定好的标识符，当前环境固定值
-		"exp":          expireTime.Unix(),
-		"maxOccupants": 2, // 最大限制人数，可自定义
-		"context": map[string]any{
-			"user": map[string]any{
-				"id":           connUser.Pubkey, // 用户ID，即用户唯一标志符，可自定义
-				"name":         name,
-				"avatar":       avatar,
-				"meetRoomRole": "1", // 用户角色：1 主持人 2 成员，可自定义
-			},
-		},
-		"room": roomID,
-	})
-
-	// Sign the token using HS256 and the decoded secret key
-	return token.SignedString(decodedSecret)
 }
