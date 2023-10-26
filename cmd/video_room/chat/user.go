@@ -32,12 +32,13 @@ type (
 
 		// 运行时状态
 		// 创建/加入房间后的 room id.
-		PeerPubkey string
-		PeerOnline bool
-		RoomID     snowflake.ID
-		RoomState  RoomState
+		PeerPubkey   string
+		PeerOnline   bool
+		RoomID       snowflake.ID
+		RoomState    RoomState
+		RoomDailyURL string
 
-		ConnectedAt time.Time `form:"-"` // ws连接时间
+		ConnectedAt time.Time // ws连接时间
 		CreatedAt   time.Time
 		StartedAt   time.Time
 
@@ -154,6 +155,7 @@ func (us *UserState) CreateRoom(sfNode *snowflake.Node, peerPubKey string) (*Cre
 	us.PeerPubkey = peerPubKey
 	us.RoomState = StateCreated
 	us.CreatedAt = createdTime
+	us.RoomDailyURL = dailyRoomInfo.Url
 
 	return &CreateChatOk{
 		RoomID:           us.RoomID.String(),
@@ -165,27 +167,41 @@ func (us *UserState) CreateRoom(sfNode *snowflake.Node, peerPubKey string) (*Cre
 func (us *UserState) OnJoinRoom(joinTime *time.Time) bool {
 	us.mu.Lock()
 	defer us.mu.Unlock()
-	if us.RoomState != StateCreated {
+
+	if us.Role != CallRoleCaller || us.RoomState != StateCreated {
 		log.Warn().Msg("user room state should be created when callee join")
 		return false
 	}
+
 	us.RoomState = StateStarted
 	us.StartedAt = *joinTime
+	return true
+}
+
+func (us *UserState) CanJoin() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.Role != CallRoleCallee || us.RoomState != StateInit {
+		return false
+	}
 	return true
 }
 
 func (us *UserState) JoinRoom(peerUser *UserState, now *time.Time) bool {
 	us.mu.Lock()
 	defer us.mu.Unlock()
-	if us.RoomState != StateInit {
+	if us.Role != CallRoleCallee || us.RoomState != StateInit {
 		log.Warn().Msg("user room state should be init when call join")
 		return false
 	}
+
 	if !peerUser.OnJoinRoom(now) {
 		log.Warn().Msg("join peer user failed")
 		return false
 	}
 
+	us.RoomID = peerUser.RoomID
 	us.RoomState = StateStarted
 	us.PeerPubkey = peerUser.Pubkey
 	us.StartedAt = *now

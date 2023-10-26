@@ -176,8 +176,6 @@ const (
 	NotifyRejectChat = "NotifyRejectCall"
 	NotifyCancelChat = "NotifyCancelCall"
 	NotifyEndChat    = "NotifyEndCall"
-
-	DefaultAvatarURL = "https://i.nostrimg.com/f1f4fa4b5c0e497e32bf8ce26a99c6214e665a5e773ace166c3f8a2abcef26bc/file.jpg"
 )
 
 // 交互的消息定义
@@ -231,10 +229,10 @@ type (
 	}
 
 	AcceptChatReq struct {
-		RoomID      string `json:"room_id" validate:"required,number"`
-		DisplayName string `json:"display_name" validate:"required" mod:"trim" form:"display_name"`
+		RoomID      string `json:"room_id" validate:""`
+		DisplayName string `json:"display_name" validate:"" mod:"trim" form:"display_name"`
 		AvatarURL   string `json:"avatar_url" validate:"" form:"avatar_url"`
-		PeerPubkey  string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
+		PeerPubkey  string `json:"peer_pubkey" validate:""`
 	}
 
 	AcceptCallOK struct {
@@ -256,8 +254,8 @@ type (
 	}
 
 	RejectChatReq struct {
-		RoomID     string `json:"room_id" validate:"required,number"`
-		PeerPubkey string `json:"peer_pubkey" validate:"required,hexadecimal,len=64"`
+		RoomID     string `json:"room_id" validate:""`     //number
+		PeerPubkey string `json:"peer_pubkey" validate:""` //`validate:"hexadecimal,len=64"`
 	}
 
 	RejectChatRes struct {

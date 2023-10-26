@@ -29,9 +29,8 @@ wscAlice.addEventListener('message', ev => {
     }
 })
 wscAlice.addEventListener('error', ev => {
-    console.log("ws conn err", ev, new Date())
+    console.log("ws conn err", ev.type, new Date())
 })
-
 wscAlice.addEventListener('close', ev => {
     console.log("ws conn close", ev.type, ev.reason, ev.code, ev.wasClean, new Date())
 })

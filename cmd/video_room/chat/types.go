@@ -16,7 +16,8 @@ type RoomUserMgr struct {
 	onlineUsers *gws.ConcurrentMap[string, *gws.Conn]
 	dbClient    *chat.Client
 	sfNode      *snowflake.Node
-	roomMap     *gws.ConcurrentMap[string, string]
+	userMap1    *gws.ConcurrentMap[string, string]
+	userMap2    *gws.ConcurrentMap[string, string]
 }
 
 const (
@@ -34,7 +35,8 @@ func NewRoomUserMgr(entClient *chat.Client, nodeID int64) (*RoomUserMgr, error) 
 		onlineUsers: gws.NewConcurrentMap[string, *gws.Conn](16),
 		dbClient:    entClient,
 		sfNode:      snowflakeNode,
-		roomMap:     gws.NewConcurrentMap[string, string](16),
+		userMap1:    gws.NewConcurrentMap[string, string](16),
+		userMap2:    gws.NewConcurrentMap[string, string](16),
 	}, nil
 }
 
@@ -94,8 +96,7 @@ func (m *RoomUserMgr) CreateCall(ctx context.Context,
 	resp := &CreateChatRes{Error: &CreateCallFailed{}}
 
 	// 检查 被叫 当前的状态. 创建新连接时,被叫应该不在线. 在线则视为已经参与到另外的呼叫中了
-	_, exist := m.onlineUsers.Load(request.PeerPubkey)
-	if exist {
+	if _, exist := m.onlineUsers.Load(request.PeerPubkey); exist {
 		resp.Error.Code = 1
 		resp.Error.ToastKey = "video_call_toast_on_call_block"
 		return resp, nil
@@ -107,7 +108,8 @@ func (m *RoomUserMgr) CreateCall(ctx context.Context,
 		return nil, err
 	}
 
-	m.roomMap.Store(userState.Pubkey, request.PeerPubkey)
+	m.userMap1.Store(userState.Pubkey, request.PeerPubkey)
+	m.userMap2.Store(request.PeerPubkey, userState.Pubkey)
 
 	resp.Error = nil
 	resp.Content = content
@@ -126,7 +128,7 @@ func (m *RoomUserMgr) CancelCall(ctx context.Context, userState *UserState, requ
 		return res, nil
 	}
 
-	callee, exist := m.roomMap.Load(userState.Pubkey)
+	callee, exist := m.userMap1.Load(userState.Pubkey)
 	if !exist {
 		res.Reason = "internal error"
 		return res, nil
@@ -155,28 +157,20 @@ func (m *RoomUserMgr) AcceptChat(ctx context.Context, userState *UserState,
 			ToastKey: "video_call_toast_failed_to_create_call",
 		},
 	}
-
-	// room id是数字: 已经在请求参数校验中检查,所以这里跳过
-	roomID, _ := strconv.Atoi(request.RoomID)
-	tRoom, err := m.dbClient.Room.Query().
-		Where(room.IDEQ(int64(roomID)),
-			// 直接在查询时严格检查各个条件
-			room.CallerEQ(request.PeerPubkey),
-			room.CalleeEQ(userState.Pubkey),
-			room.StateEQ(room.StateCreated),
-			room.StartedAtIsNil(),
-			room.EndedAtIsNil(),
-		).
-		First(ctx)
-	if chat.IsNotFound(err) {
+	if !userState.CanJoin() {
+		log.Debug().Msg("state error, cannot join")
 		return defaultCatchAllErrResp, nil
-	} else if err != nil {
-		return nil, err
 	}
 
+	callerPubkey, shouldExist := m.userMap2.Load(userState.Pubkey)
+	if !shouldExist {
+		log.Debug().Msg("caller not found")
+		return defaultCatchAllErrResp, nil
+	}
 	// 通知主叫. 如果主叫不在线,按错误处理
-	peerSock, exist := m.onlineUsers.Load(tRoom.Caller)
+	peerSock, exist := m.onlineUsers.Load(callerPubkey)
 	if !exist {
+		log.Debug().Msg("caller not online")
 		return defaultCatchAllErrResp, nil
 	}
 
@@ -186,25 +180,12 @@ func (m *RoomUserMgr) AcceptChat(ctx context.Context, userState *UserState,
 		return defaultCatchAllErrResp, nil
 	}
 	SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
-
-	// 参数有效后, 更新db状态
-	err = m.dbClient.Room.UpdateOne(tRoom).
-		SetState(room.StateStarted).
-		SetStartedAt(now).
-		Exec(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	// 创建token
 	defaultCatchAllErrResp.Error = nil
 	defaultCatchAllErrResp.Content = &AcceptCallOK{
-		DailyRoomURL: tRoom.DailyRoomURL,
+		DailyRoomURL:     peerUserState.RoomDailyURL,
+		TokenExpiredTime: peerUserState.CreatedAt.Add(DailyTokenExpireTimeSeconds * time.Second).Unix(),
 	}
-	if tRoom.DailyExpiredTime != nil {
-		defaultCatchAllErrResp.Content.TokenExpiredTime = tRoom.DailyExpiredTime.Unix()
-	}
-
 	return defaultCatchAllErrResp, nil
 }
 
