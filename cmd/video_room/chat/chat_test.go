@@ -1,9 +1,6 @@
 package chat
 
 import (
-	"freefrom.space/nobot/chat"
-	"freefrom.space/nobot/chat/room"
-	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
 )
@@ -30,63 +27,4 @@ func TestTimestamp(t *testing.T) {
 	// 1697002301218633
 	// 1697002301218633000
 	t.Logf("unix: %d, milli: %d, micro: %d, nano: %d\n", t1, t2, t3, t4)
-}
-
-func TestCheckRoomUserState(t *testing.T) {
-	caller, callee := "alice", "bob"
-	other1, other2, other3, other4 := "other1", "other2", "other3", "other4"
-
-	assert.Equal(t, UrsCallerNotAvailable, CheckRoomUserState([]*chat.Room{
-		{
-			ID:      1,
-			Caller:  caller,
-			Callee:  callee,
-			State:   room.StateStarted,
-			EndedAt: nil,
-		},
-	}, caller, callee))
-	assert.Equal(t, UrsAllOk, CheckRoomUserState([]*chat.Room{}, caller, callee))
-	assert.Equal(t, UrsAllOk, CheckRoomUserState([]*chat.Room{
-		{
-			Caller: other1,
-			Callee: other2,
-			State:  room.StateStarted,
-		},
-	}, caller, callee))
-	assert.Equal(t, UrsCallerNotAvailable, CheckRoomUserState([]*chat.Room{
-		{
-			Caller: caller,
-			Callee: callee,
-			State:  room.StateStarted,
-		},
-		{
-			Caller: caller,
-			Callee: other3,
-			State:  room.StateStarted,
-		},
-	}, caller, callee))
-	assert.Equal(t, UrsCallerNotAvailable, CheckRoomUserState([]*chat.Room{
-		{
-			Caller: caller,
-			Callee: callee,
-			State:  room.StateStarted,
-		},
-		{
-			Caller: other3,
-			Callee: other4,
-			State:  room.StateStarted,
-		},
-	}, caller, callee))
-	assert.Equal(t, UrsCallerNotAvailable, CheckRoomUserState([]*chat.Room{
-		{
-			Caller: caller,
-			Callee: callee,
-			State:  room.StateStarted,
-		},
-		{
-			Caller: caller,
-			Callee: other4,
-			State:  room.StateStarted,
-		},
-	}, caller, callee))
 }

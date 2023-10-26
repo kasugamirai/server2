@@ -34,11 +34,13 @@ const (
 	PingWait     = 20 * time.Second
 )
 
-func NewWsServer(entClient *chat.Client, system *actor.ActorSystem) *WsServer {
+func NewWsServer(entClient *chat.Client, system *actor.ActorSystem, nodeID int64) (*WsServer, error) {
+	roomUserMgr, err := NewRoomUserMgr(entClient, nodeID)
+	if err != nil {
+		return nil, err
+	}
 	handler := &WsHandler{
-		//sessions: gws.NewConcurrentMap[string, *gws.Conn](16),
-		//DbClient: entClient,
-		roomUserMgr: NewRoomUserMgr(entClient),
+		roomUserMgr: roomUserMgr,
 		System:      system,
 	}
 	wsUpgrader := gws.NewUpgrader(handler, &gws.ServerOption{
@@ -49,11 +51,11 @@ func NewWsServer(entClient *chat.Client, system *actor.ActorSystem) *WsServer {
 	return &WsServer{
 		handler:  handler,
 		upgrader: wsUpgrader,
-	}
+	}, nil
 }
 
 func (c *WsServer) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	// TODO Upgrade之后, 原来的resp writer会被hijack, 就不能再返回返回常规的http resp了,可以考虑
+	// TODO Upgrade之后, 原来的resp writer会被hijack, 就不能再返回常规的http resp了,可以考虑
 	// 把检查URL 和校验参数放到upgrade之前进行
 	ws, err := c.upgrader.Upgrade(writer, request)
 	if err != nil {
@@ -151,11 +153,15 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 			log.Err(err).Msg("write msg failed")
 		}
 	}
+	// tmp patch
+	if clientData.CanClose() {
+		socket.WriteClose(1000, []byte("done"))
+	}
 }
 
 func (h *WsHandler) OnPing(socket *gws.Conn, payload []byte) {
 	clientData := MustGetUserState(socket)
-	log.Debug().Str("user", clientData.Pubkey).Msg("on ping")
+	log.Trace().Str("user", clientData.Pubkey).Msg("on ping")
 
 	if err := socket.SetDeadline(time.Now().Add(PingInterval + PingWait)); err != nil {
 		log.Err(err).Msg("Failed to set connection deadline")

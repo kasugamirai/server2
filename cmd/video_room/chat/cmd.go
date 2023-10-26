@@ -30,6 +30,18 @@ import (
 	ogent "freefrom.space/nobot/ogent/room"
 )
 
+type (
+	Config struct {
+		AppMode   string
+		DbURL     string
+		DbMigrate bool
+		Port      int
+		LogLevel  zerolog.Level
+		Verbose   bool
+		ApiPrefix string
+	}
+)
+
 func CommonIndex() http.HandlerFunc {
 	count := 0
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -230,15 +242,17 @@ func CmdMain(cliCtx *cli.Context) error {
 	//props := actor.PropsFromProducer(fsm.NewRoomControllerProducer)
 	//pid := system.Root.Spawn(props)
 
-	ws := NewWsServer(entClient, system)
+	ws, err := NewWsServer(entClient, system, 1)
+	if err != nil {
+		log.Fatal().Err(err).Msg("config error")
+	}
 	apiHandler := NewOgentHandler(config, entClient, db, ws)
 	ash := &AppSecurityHandler{}
 	ogentServer, err := ogent.NewServer(
 		apiHandler, ash, ogent.WithMaxMultipartMemory(32<<20), // 32 MB
 	)
 	if err != nil {
-		log.Fatal().Err(err).
-			Msg("New ogent server failed.")
+		log.Fatal().Err(err).Msg("New ogent server failed.")
 	}
 
 	// 此函数会修改全局的日志配置, 暂时不使用. 后续程序结构优化后,app不使用全局的日志

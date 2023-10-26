@@ -16,6 +16,7 @@ var (
 	ErrHandleCmdFailed      = errors.New("ws handle request: handle cmd failed")
 	ErrResponseEncode       = errors.New("ws handle request: response encode failed")
 	ErrUnknownCmd           = errors.New("ws handle request: unknown cmd")
+	ErrStateException       = errors.New("ws handle request: error state")
 )
 
 func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
@@ -321,6 +322,7 @@ type CreateRoomReq struct {
 // RoomProps are room creation properties relevant to this demo.
 type RoomProps struct {
 	Exp int64 `json:"exp,omitempty"`
+
 	//EnablePrejoinUI bool  `json:"enable_prejoin_ui"`
 }
 type CreateRoomRes struct {
@@ -335,8 +337,8 @@ type CreateRoomRes struct {
 	} `json:"config"`
 }
 
-func BuildDailyRoom(connUser *UserState, name, avatar string,
-	expireTime time.Time) (*CreateRoomRes, error) {
+// BuildDailyRoom https://docs.daily.co/reference/rest-api/rooms/create-room
+func BuildDailyRoom(expireTime time.Time) (*CreateRoomRes, error) {
 	req := CreateRoomReq{
 		Properties: RoomProps{
 			Exp: expireTime.Unix(),

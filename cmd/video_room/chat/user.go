@@ -1,0 +1,225 @@
+package chat
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"github.com/bwmarrin/snowflake"
+	"github.com/decred/dcrd/dcrec/secp256k1/v4/schnorr"
+	"github.com/go-playground/form/v4"
+	"github.com/go-playground/mold/v4/modifiers"
+	"github.com/go-playground/validator/v10"
+	"github.com/rs/zerolog/log"
+	"net/http"
+	"sync"
+	"time"
+)
+
+type (
+	UserReqParam struct {
+		// ws连接时, 客户端上传的基础信息. 通过校验后才能成功建立ws连接
+		Pubkey    string   `validate:"required,hexadecimal,len=64" form:"pubkey"`
+		TimeStamp int64    `validate:"required,gt=0" form:"timestamp"`
+		Sign      string   `validate:"required,base64" form:"sign"`
+		Role      CallRole `validate:"required,oneof=caller callee" form:"role"`
+	}
+
+	UserState struct {
+		UserReqParam
+
+		// 运行时状态
+		// 创建/加入房间后的 room id.
+		PeerPubkey string
+		PeerOnline bool
+		RoomID     snowflake.ID
+		RoomState  RoomState
+
+		ConnectedAt time.Time `form:"-"` // ws连接时间
+		CreatedAt   time.Time
+		StartedAt   time.Time
+
+		CloseOnFinish bool // tmp fix
+		mu            sync.Mutex
+	}
+
+	CallRole  string
+	RoomState string
+)
+
+const (
+	WsSessionKeyClientID = "WsSessionKeyClientID"
+
+	CallRoleCaller CallRole = "caller"
+	CallRoleCallee CallRole = "callee"
+
+	StateInit      RoomState = "" // 用户连上ws之后,还未发送第一个创建房间/加入/拒绝房间的命令之前
+	StateCreated   RoomState = "created"
+	StateStarted   RoomState = "started"
+	StateEnded     RoomState = "ended"
+	StateRejected  RoomState = "rejected"
+	StateCancelled RoomState = "cancelled"
+	StateException RoomState = "exception"
+)
+
+var (
+	formDecoder = form.NewDecoder()
+	validate    = validator.New()
+	conform     = modifiers.New()
+)
+
+// 检查ws 连接的查询字符串
+func userStateFromRequest(r *http.Request) (*UserState, error) {
+	req := &UserReqParam{}
+	queryValues := r.URL.Query()
+	if err := formDecoder.Decode(req, queryValues); err != nil {
+		return nil, err
+	}
+	if err := conform.Struct(context.Background(), req); err != nil {
+		return nil, err
+	}
+	if err := validate.Struct(req); err != nil {
+		return nil, err
+	}
+	if !req.verify() {
+		log.Error().Str("pubkey", req.Pubkey).Msg("Verification failed for pubkey")
+		return nil, ErrSignatureInvalid
+	}
+	userState := &UserState{UserReqParam: *req}
+	userState.Init()
+	return userState, nil
+}
+
+var ErrSignatureInvalid = errors.New("signature invalid")
+
+func CheckSignature(inputMsg string, sigMsg string, pubkeyHex string) (bool, error) {
+	pk, err := hex.DecodeString(pubkeyHex)
+	if err != nil {
+		return false, fmt.Errorf("event pubkey '%s' is invalid hex: %w", pubkeyHex, err)
+	}
+
+	pubkey, err := schnorr.ParsePubKey(pk)
+	if err != nil {
+		return false, fmt.Errorf("event has invalid pubkey '%s': %w", pubkeyHex, err)
+	}
+	signBuf, err := base64.StdEncoding.DecodeString(sigMsg)
+	if err != nil {
+		return false, fmt.Errorf("invalid base64 input '%s': %w", sigMsg, err)
+	}
+
+	sig, err := schnorr.ParseSignature(signBuf)
+	if err != nil {
+		return false, fmt.Errorf("failed to parse signature: %w", err)
+	}
+
+	// check signature
+	h := sha256.Sum256([]byte(inputMsg))
+	return sig.Verify(h[:], pubkey), nil
+}
+
+func (us *UserReqParam) verify() bool {
+	return true
+}
+
+// Init ws连接时初始化
+func (us *UserState) Init() {
+	us.ConnectedAt = time.Now()
+	us.RoomState = StateInit
+}
+
+// OffLine ws close的调用
+func (us *UserState) OffLine() {
+}
+
+func (us *UserState) CreateRoom(sfNode *snowflake.Node, peerPubKey string) (*CreateChatOk, error) {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState != StateInit {
+		log.Warn().Msg("user room state should be init when create")
+		return nil, ErrStateException
+	}
+
+	createdTime := time.Now()
+	expiredTime := createdTime.Add(DailyTokenExpireTimeSeconds * time.Second)
+	dailyRoomInfo, err := BuildDailyRoom(expiredTime)
+	if err != nil {
+		log.Err(err).Msg("build daily room url failed")
+		return nil, err
+	}
+
+	us.RoomID = sfNode.Generate()
+	us.PeerPubkey = peerPubKey
+	us.RoomState = StateCreated
+	us.CreatedAt = createdTime
+
+	return &CreateChatOk{
+		RoomID:           us.RoomID.String(),
+		DailyRoomURL:     dailyRoomInfo.Url,
+		TokenExpiredTime: expiredTime.Unix(),
+	}, nil
+}
+
+func (us *UserState) OnJoinRoom(joinTime *time.Time) bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	if us.RoomState != StateCreated {
+		log.Warn().Msg("user room state should be created when callee join")
+		return false
+	}
+	us.RoomState = StateStarted
+	us.StartedAt = *joinTime
+	return true
+}
+
+func (us *UserState) JoinRoom(peerUser *UserState, now *time.Time) bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	if us.RoomState != StateInit {
+		log.Warn().Msg("user room state should be init when call join")
+		return false
+	}
+	if !peerUser.OnJoinRoom(now) {
+		log.Warn().Msg("join peer user failed")
+		return false
+	}
+
+	us.RoomState = StateStarted
+	us.PeerPubkey = peerUser.Pubkey
+	us.StartedAt = *now
+	return true
+}
+
+// CanCancel 只有主叫 在房间 创建状态才可以取消
+func (us *UserState) CanCancel() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.Role == CallRoleCaller && us.RoomState == StateCreated {
+		return true
+	}
+	return false
+}
+
+func (us *UserState) Cancel() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.Role != CallRoleCaller || us.RoomState != StateCreated {
+		log.Warn().Msg("user room state should be created when cancel")
+		return false
+	}
+
+	us.RoomState = StateCancelled
+
+	us.CloseOnFinish = true
+	return true
+}
+
+func (us *UserState) CanClose() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+	return us.CloseOnFinish
+}
