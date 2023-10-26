@@ -9,35 +9,36 @@ sp.append('timestamp', '123')
 sp.append('sign', 'YWJjZGUK')
 sp.append('role', 'caller')
 
-const wscAlice = new WebSocket(wsURLAlice)
-wscAlice.addEventListener('open', ev => {
+const wsc = new WebSocket(wsURLAlice)
+wsc.addEventListener('open', ev => {
     console.log('wsc open ok:', ev.type)
     const tid = setInterval(() => {
-        if (wscAlice.readyState === WebSocket.OPEN) {
-            wscAlice.send('ping')
+        if (wsc.readyState === WebSocket.OPEN) {
+            wsc.send('ping')
         } else {
             clearInterval(tid)
         }
     }, 3 * 1000)
 })
 
-wscAlice.addEventListener('message', ev => {
+wsc.addEventListener('message', ev => {
     const resp = JSON.parse(ev.data)
     console.log('on msg: ', resp)
     if (resp.cmd === Cmd.CmdCreateChat && resp.data?.content != null ) {
         console.log('create room ok')
     }
 })
-wscAlice.addEventListener('error', ev => {
+wsc.addEventListener('error', ev => {
     console.log("ws conn err", ev.type, new Date())
 })
-wscAlice.addEventListener('close', ev => {
+wsc.addEventListener('close', ev => {
     console.log("ws conn close", ev.type, ev.reason, ev.code, ev.wasClean, new Date())
 })
 
 const helpText=`
 c: create
 x: cancel
+e: end
 h: show help
 `
 
@@ -45,19 +46,21 @@ h: show help
 for await (const line of readLines(Deno.stdin)) {
     if (line === 'q') {
         console.log('quitting')
-        wscAlice.close()
+        wsc.close()
         break
     } else if (line === 'h'){
         console.log(helpText)
     } else if (line === 'c'){
-        wscAlice.send(wrapReq(Cmd.CmdCreateChat, {
+        wsc.send(wrapReq(Cmd.CmdCreateChat, {
             display_name: 'alice',
             avatar_url: '',
             created_at: 123,
             peer_pubkey: BobPubKey,
         }))
+    } else if (line === 'e'){
+        wsc.send(wrapReq(Cmd.CmdEndChat, {}))
     } else if (line === 'x'){
-        wscAlice.send(wrapReq(Cmd.CmdCancelChat, {
+        wsc.send(wrapReq(Cmd.CmdCancelChat, {
             reason: '就是开不了口让她知道'
         }))
     } else {

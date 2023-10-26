@@ -10,33 +10,34 @@ sp2.append('timestamp', '123')
 sp2.append('sign', 'YWJjZGUK')
 sp2.append('role', 'callee')
 
-const wscBob = new WebSocket(wsURLBob)
-wscBob.addEventListener('open', ev => {
+const wsc = new WebSocket(wsURLBob)
+wsc.addEventListener('open', ev => {
     console.log('bob wsc open ok:', ev.type)
 
     const tid = setInterval(() => {
-        if (wscBob.readyState === WebSocket.OPEN) {
-            wscBob.send('ping')
+        if (wsc.readyState === WebSocket.OPEN) {
+            wsc.send('ping')
         } else {
             clearInterval(tid)
         }
     }, 3 * 1000)
 })
 
-wscBob.addEventListener('message', ev => {
+wsc.addEventListener('message', ev => {
     const resp = JSON.parse(ev.data)
     console.log('bob msg: ', resp)
 })
-wscBob.addEventListener('error', ev => {
+wsc.addEventListener('error', ev => {
     console.log("ws conn err", ev.type, new Date())
 })
-wscBob.addEventListener('close', ev => {
+wsc.addEventListener('close', ev => {
     console.log("ws conn close", ev.type, ev.reason, ev.code, ev.wasClean, new Date())
 })
 
 const helpText=`
 j: join
 r: reject
+e: end
 h: show help
 `
 
@@ -44,14 +45,16 @@ h: show help
 for await (const line of readLines(Deno.stdin)) {
     if (line === 'q') {
         console.log('quitting')
-        wscBob.close()
+        wsc.close()
         break
     } else if (line === 'h'){
         console.log(helpText)
     } else if (line === 'j'){
-        wscBob.send(wrapReq(Cmd.CmdAcceptChat, {}))
+        wsc.send(wrapReq(Cmd.CmdAcceptChat, {}))
     } else if (line === 'r'){
-        wscBob.send(wrapReq(Cmd.CmdRejectChat, {}))
+        wsc.send(wrapReq(Cmd.CmdRejectChat, {}))
+    } else if (line === 'e') {
+        wsc.send(wrapReq(Cmd.CmdEndChat, {}))
     } else {
         console.log('your input is :', line)
     }

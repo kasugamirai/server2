@@ -295,3 +295,16 @@ func (us *UserState) OnReject() {
 	us.RoomState = StateRejected
 	us.CloseOnFinish = true
 }
+
+func (us *UserState) Reject() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.Role != CallRoleCallee || us.RoomState != StateInit {
+		return false
+	}
+	us.RoomState = StateRejected
+	us.CloseOnFinish = true
+
+	return true
+}

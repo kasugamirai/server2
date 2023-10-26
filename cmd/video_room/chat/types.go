@@ -80,7 +80,6 @@ func (m *RoomUserMgr) getPeerUser(userState *UserState) {
 // TimeoutCheck 主叫 开始呼叫30秒之后, 如果没有接通 或者拒绝,则超时结束.
 // 主叫在线时会发来取消消息. 如果收不到服务器也自动做对应清理
 func (m *RoomUserMgr) TimeoutCheck(wsc *gws.Conn, userState *UserState) {
-
 }
 
 func (m *RoomUserMgr) CreateCall(ctx context.Context,
@@ -143,6 +142,10 @@ func (m *RoomUserMgr) CancelCall(ctx context.Context, userState *UserState, requ
 		log.Info().Msg("callee not found, skip notify cancel msg")
 	}
 	res.Ok = true
+
+	m.userMap1.Delete(userState.Pubkey)
+	m.userMap2.Delete(userState.PeerPubkey)
+
 	return res, nil
 }
 
@@ -201,6 +204,12 @@ func (m *RoomUserMgr) RejectChat(ctx context.Context, userState *UserState,
 		return res, nil
 	}
 
+	if !userState.Reject() {
+		log.Info().Msg("reject failed")
+	}
+	m.userMap1.Delete(userState.PeerPubkey)
+	m.userMap2.Delete(userState.Pubkey)
+
 	// 通知主叫 TODO 恰好主叫不在线,这种情况暂不处理
 	if peerSock, exist := m.onlineUsers.Load(callerPubKey); exist {
 		peerUserState := MustGetUserState(peerSock)
@@ -210,7 +219,6 @@ func (m *RoomUserMgr) RejectChat(ctx context.Context, userState *UserState,
 		log.Warn().Msg("caller not found")
 	}
 
-	// 创建token
 	res.Ok = true
 	return res, nil
 }
@@ -230,7 +238,21 @@ func (m *RoomUserMgr) EndChat(ctx context.Context, userState *UserState, request
 	} else {
 		log.Info().Msg("peer client maybe not online")
 	}
-	res.Ok = userState.EndCall()
+	if userState.EndCall() {
+		res.Ok = true
+		var caller, callee string
+		if userState.Role == CallRoleCaller {
+			caller = userState.Pubkey
+			callee = userState.PeerPubkey
+		} else if userState.Role == CallRoleCallee {
+			caller = userState.PeerPubkey
+			callee = userState.Pubkey
+		}
+		m.userMap1.Delete(caller)
+		m.userMap2.Delete(callee)
+	} else {
+		log.Warn().Msg("end call failed")
+	}
 	return res, nil
 }
 
