@@ -7,7 +7,6 @@ import (
 	"github.com/bwmarrin/snowflake"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
-	"strconv"
 	"time"
 )
 
@@ -193,81 +192,45 @@ func (m *RoomUserMgr) RejectChat(ctx context.Context, userState *UserState,
 	request *RejectChatReq) (*RejectChatRes, error) {
 	res := &RejectChatRes{Ok: false}
 
-	roomID, _ := strconv.Atoi(request.RoomID)
-	tRoom, err := m.dbClient.Room.Query().
-		Where(room.IDEQ(int64(roomID)),
-			room.CalleeEQ(userState.Pubkey),
-		).
-		First(ctx)
-	if chat.IsNotFound(err) {
+	if !userState.CanReject() {
 		return res, nil
-	} else if err != nil {
-		return nil, err
 	}
-
-	// 参数有效后, 更新db状态
-	err = m.dbClient.Room.UpdateOne(tRoom).
-		SetState(room.StateRejected).
-		SetEndedAt(time.Now()).
-		Exec(ctx)
-	if err != nil {
-		return nil, err
+	callerPubKey, exist := m.userMap2.Load(userState.Pubkey)
+	if !exist {
+		log.Info().Msg("reject call: caller not found")
+		return res, nil
 	}
 
 	// 通知主叫 TODO 恰好主叫不在线,这种情况暂不处理
-	if peerSock, exist := m.onlineUsers.Load(tRoom.Caller); exist {
+	if peerSock, exist := m.onlineUsers.Load(callerPubKey); exist {
+		peerUserState := MustGetUserState(peerSock)
+		peerUserState.OnReject()
 		SendMsgToClient(peerSock, NotifyRejectChat, EmptyMsgNotify{})
+	} else {
+		log.Warn().Msg("caller not found")
 	}
+
 	// 创建token
 	res.Ok = true
 	return res, nil
 }
 
-func (m *RoomUserMgr) EndChat(ctx context.Context, userState *UserState,
-	request *EndChatReq) (*EndChatRes, error) {
-	roomID, _ := strconv.Atoi(request.RoomID)
-	res := &EndChatRes{
-		Ok: false,
-	}
+func (m *RoomUserMgr) EndChat(ctx context.Context, userState *UserState, request *EndChatReq) (*EndChatRes, error) {
+	res := &EndChatRes{Ok: false}
 
-	if userState.RoomState != StateStarted {
+	if !userState.CanEnd() {
 		return res, nil
 	}
 
-	tRoom, err := m.dbClient.Room.Query().
-		Where(
-			room.IDEQ(int64(roomID)),
-			room.StateEQ(room.StateStarted),
-			room.StartedAtNotNil(),
-			room.EndedAtIsNil(),
-		).
-		First(ctx)
-	if chat.IsNotFound(err) {
-		return res, nil
-	} else if err != nil {
-		return nil, err
-	}
-
-	now := time.Now()
-	err = m.dbClient.Room.UpdateOne(tRoom).
-		SetState(room.StateEnded).
-		SetEndedAt(now).
-		Exec(ctx)
-
-	var peerPubKey string
-	if tRoom.Caller == userState.Pubkey {
-		peerPubKey = tRoom.Callee
-	} else if tRoom.Callee == userState.Pubkey {
-		peerPubKey = tRoom.Caller
-	}
-
+	peerPubKey := userState.PeerPubkey
 	if peerSock, exist := m.onlineUsers.Load(peerPubKey); exist {
+		peerUserState := MustGetUserState(peerSock)
+		peerUserState.OnPeerEndCall()
 		SendMsgToClient(peerSock, NotifyEndChat, EmptyMsgNotify{})
 	} else {
 		log.Info().Msg("peer client maybe not online")
 	}
-
-	res.Ok = true
+	res.Ok = userState.EndCall()
 	return res, nil
 }
 

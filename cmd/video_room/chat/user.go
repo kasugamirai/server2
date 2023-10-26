@@ -30,9 +30,7 @@ type (
 	UserState struct {
 		UserReqParam
 
-		// 运行时状态
-		// 创建/加入房间后的 room id.
-		PeerPubkey   string
+		PeerPubkey   string // 创建/加入房间后的 room id.
 		PeerOnline   bool
 		RoomID       snowflake.ID
 		RoomState    RoomState
@@ -237,5 +235,63 @@ func (us *UserState) Cancel() bool {
 func (us *UserState) CanClose() bool {
 	us.mu.Lock()
 	defer us.mu.Unlock()
+
 	return us.CloseOnFinish
+}
+
+func (us *UserState) CanEnd() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState != StateStarted {
+		return false
+	}
+	return true
+}
+
+func (us *UserState) EndCall() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState != StateStarted {
+		return false
+	}
+
+	us.RoomState = StateEnded
+	us.CloseOnFinish = true
+	return true
+}
+
+func (us *UserState) OnPeerEndCall() {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState != StateStarted {
+		log.Warn().Msg("on peer end: state should be started")
+	}
+
+	us.RoomState = StateEnded
+	us.CloseOnFinish = true
+}
+
+func (us *UserState) CanReject() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.Role != CallRoleCallee || us.RoomState != StateInit {
+		return false
+	}
+	return true
+}
+
+func (us *UserState) OnReject() {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.Role != CallRoleCaller || us.RoomState != StateCreated {
+		log.Warn().Msg("on callee reject: state or role error")
+	}
+
+	us.RoomState = StateRejected
+	us.CloseOnFinish = true
 }
