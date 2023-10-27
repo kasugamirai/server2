@@ -11,10 +11,11 @@ import (
 )
 
 type RoomUserMgr struct {
-	onlineUsers *gws.ConcurrentMap[string, *gws.Conn] // 本服务器当前在线连接 conn, key是用户公钥, hex格式
-	userMap     *gws.ConcurrentMap[string, string]    // key: callee pubkey: value: caller pubkey
-	dbClient    *chat.Client
-	idGenerator *snowflake.Node
+	onlineUsers       *gws.ConcurrentMap[string, *gws.Conn] // 本服务器当前在线连接 conn, key是用户公钥, hex格式
+	userMap           *gws.ConcurrentMap[string, string]    // key: callee pubkey: value: caller pubkey
+	dbClient          *chat.Client
+	idGenerator       *snowflake.Node
+	waitingRestoreMap *gws.ConcurrentMap[string, func()] // key: offline user pubkey: value: cancel func
 }
 
 const (
@@ -29,10 +30,11 @@ func NewRoomUserMgr(entClient *chat.Client, nodeID int64) (*RoomUserMgr, error) 
 		return nil, err
 	}
 	return &RoomUserMgr{
-		onlineUsers: gws.NewConcurrentMap[string, *gws.Conn](16),
-		dbClient:    entClient,
-		idGenerator: snowflakeNode,
-		userMap:     gws.NewConcurrentMap[string, string](16),
+		onlineUsers:       gws.NewConcurrentMap[string, *gws.Conn](16),
+		dbClient:          entClient,
+		idGenerator:       snowflakeNode,
+		userMap:           gws.NewConcurrentMap[string, string](16),
+		waitingRestoreMap: gws.NewConcurrentMap[string, func()](16),
 	}, nil
 }
 
@@ -55,17 +57,17 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 			m.CalleeTimeoutCheck(wsc, userState)
 		})
 	}
-	log.Debug().
-		Str("user", userState.Pubkey).
-		Msg("ws opened")
+	log.Debug().Str("user", userState.Pubkey).Msg("ws opened")
+
+	if cancel, found := m.waitingRestoreMap.Load(userState.Pubkey); found {
+		cancel()
+	}
 }
 
 // UserOffline on close 用户断开连接时执行
 func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 	userState := MustGetUserState(wsc)
-	log.Info().
-		Str("user", userState.Pubkey).
-		Msg("ws close, user offline")
+	log.Info().Str("user", userState.Pubkey).Msg("ws close, user offline")
 
 	if userState.autoCancelTimer != nil {
 		userState.autoCancelTimer.Stop()
@@ -76,12 +78,61 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 
 	userState.mu.Lock()
 	defer userState.mu.Unlock()
-
 	// 聊天开始后,用户意外断线需要保存状态,以便重连
 	if userState.RoomState == StateStarted {
+		log.Info().Msg("offline with call end")
+		peerWsc, online := m.onlineUsers.Load(userState.PeerPubkey)
+		if online {
+			log.Info().Msg("offline with call end, peer is online")
+			peerUserState := MustGetUserState(peerWsc)
+			if peerUserState.RoomState != StateStarted {
+				log.Warn().Msg("illegal state detected")
+			}
 
+			tickCtx, cancel := context.WithCancel(context.Background())
+			offlineTicker := time.NewTicker(time.Second)
+			go func() {
+				defer func() {
+					log.Info().Msg("go routine finished")
+				}()
+
+				var tickCount int64 = 0
+				log.Info().Msg("notify peer offline")
+				SendMsgToClient(peerWsc, CmdSyncState, SyncStateNotify{
+					PeerPingTime: tickCount,
+					PeerOnline:   false,
+				})
+				for {
+					select {
+					case <-offlineTicker.C:
+						tickCount += 1
+						if tickCount > 15 {
+							offlineTicker.Stop()
+							log.Info().Msg("notify more than 15 seconds, finish")
+							return
+						}
+						if tickCount == 15 {
+							peerUserState.EndCall()
+						}
+						SendMsgToClient(peerWsc, CmdSyncState, SyncStateNotify{
+							PeerPingTime: tickCount,
+							PeerOnline:   false,
+						})
+					case <-tickCtx.Done():
+						offlineTicker.Stop()
+
+						log.Info().Msg("user re-online, notify online")
+						SendMsgToClient(peerWsc, CmdSyncState, SyncStateNotify{
+							PeerPingTime: 0,
+							PeerOnline:   true,
+						})
+						return
+					}
+				}
+			}()
+			m.waitingRestoreMap.Store(userState.Pubkey, cancel)
+		}
 	}
-
 }
 
 // CallerTimeoutCheck 主叫 开始呼叫30秒之后, 如果没有接通 或者拒绝,则超时结束.

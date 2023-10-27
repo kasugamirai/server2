@@ -149,6 +149,8 @@ func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData 
 			log.Err(err).Msg("handle cmd failed")
 			return nil, ErrHandleCmdFailed
 		}
+	case CmdSyncState:
+		// do nothing
 	default:
 		return nil, ErrUnknownCmd
 	}
@@ -287,8 +289,7 @@ type (
 		Ok bool `json:"ok"`
 	}
 
-	SyncStateReq struct {
-	}
+	SyncStateReq struct{}
 
 	// SyncStateNotify ping 消息时 返回 对端的状态给前端. 另外 对端 open close时发送通知
 	SyncStateNotify struct {
