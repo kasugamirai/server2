@@ -20,7 +20,7 @@ var (
 	ErrNoResp               = errors.New("ws handle request: sync as ping, no resp")
 )
 
-func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
+func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) bool {
 	var wsResp = WsResponse{
 		Cmd:       cmd,
 		Ok:        true,
@@ -30,25 +30,30 @@ func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
 	}
 	resp, err := json.Marshal(wsResp)
 	if err != nil {
-		return
+		return false
 	}
 	err = sock.WriteMessage(gws.OpcodeText, resp)
 	if err != nil {
-		log.Err(err).Msg("write msg to client failed")
-	} else {
-		us := MustGetUserState(sock)
-		if us.CloseOnFinish {
-			log.Info().Msg("send notify msg to peer, close ws after send")
-			sock.WriteClose(1000, []byte("session finished with close flag"))
+		if errors.Is(err, gws.ErrConnClosed) {
+			return true
 		}
+		log.Err(err).Msg("write msg to client failed")
+		return false
 	}
+
+	if us := MustGetUserState(sock); us.CloseOnFinish {
+		sock.WriteClose(1000, []byte("session finished with close flag"))
+	}
+	return false
 }
 
 func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData *UserState, cmd, msg string) ([]byte, error) {
-	log.Info().
-		Str("cmd", cmd).
-		Str("msg", msg).
-		Msg("ws on msg")
+	if cmd != CmdSyncState {
+		log.Info().
+			Str("cmd", cmd).
+			Str("msg", msg).
+			Msg("ws on msg")
+	}
 
 	var wsResp = WsResponse{
 		Cmd: cmd,
@@ -320,7 +325,7 @@ const (
 
 	// FreeFromAPIKey https://dashboard.daily.co/developers 参考这里
 	FreeFromAPIKey           = "5dc2be5bbea222ab37bc926a7ecb50b6f1de0c35e38b514055c57dae1638e4d1"
-	EjectAfterElapsedSeconds = 30
+	EjectAfterElapsedSeconds = 60 * 30
 )
 
 type CreateRoomReq struct {
@@ -371,5 +376,6 @@ func BuildDailyRoom(expireTime time.Time) (*CreateRoomRes, error) {
 	if err != nil {
 		return nil, err
 	}
+	//log.Debug().Interface("daily room resp", res).Msg("build room ok")
 	return &res, nil
 }

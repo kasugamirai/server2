@@ -22,6 +22,7 @@ const (
 	CallerAutoTimeoutSeconds = 30 // 主叫30秒钟未得到回应,自动挂断
 	// DailyTokenExpireTimeSeconds 视频呼叫发起之后,1分钟还没有建立通话,就过期. 继续尝试的话就 发起新的呼叫
 	DailyTokenExpireTimeSeconds = 60
+	OfflineWaitingSeconds       = 15 + 1
 )
 
 func NewRoomUserMgr(entClient *chat.Client, nodeID int64) (*RoomUserMgr, error) {
@@ -93,35 +94,34 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 			offlineTicker := time.NewTicker(time.Second)
 			go func() {
 				defer func() {
-					log.Info().Msg("go routine finished")
+					m.waitingRestoreMap.Delete(userState.Pubkey)
 				}()
 
 				var tickCount int64 = 0
-				log.Info().Msg("notify peer offline")
 				SendMsgToClient(peerWsc, CmdSyncState, SyncStateNotify{
 					PeerPingTime: tickCount,
 					PeerOnline:   false,
 				})
+
 				for {
 					select {
 					case <-offlineTicker.C:
 						tickCount += 1
-						if tickCount > 15 {
+						if tickCount > OfflineWaitingSeconds {
 							offlineTicker.Stop()
-							log.Info().Msg("notify more than 15 seconds, finish")
 							return
 						}
-						if tickCount == 15 {
+						if tickCount == OfflineWaitingSeconds {
 							peerUserState.EndCall()
 						}
-						SendMsgToClient(peerWsc, CmdSyncState, SyncStateNotify{
+						if SendMsgToClient(peerWsc, CmdSyncState, SyncStateNotify{
 							PeerPingTime: tickCount,
 							PeerOnline:   false,
-						})
+						}) {
+							return
+						}
 					case <-tickCtx.Done():
 						offlineTicker.Stop()
-
-						log.Info().Msg("user re-online, notify online")
 						SendMsgToClient(peerWsc, CmdSyncState, SyncStateNotify{
 							PeerPingTime: 0,
 							PeerOnline:   true,
