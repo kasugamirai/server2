@@ -17,6 +17,7 @@ var (
 	ErrResponseEncode       = errors.New("ws handle request: response encode failed")
 	ErrUnknownCmd           = errors.New("ws handle request: unknown cmd")
 	ErrStateException       = errors.New("ws handle request: error state")
+	ErrNoResp               = errors.New("ws handle request: sync as ping, no resp")
 )
 
 func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
@@ -150,7 +151,8 @@ func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData 
 			return nil, ErrHandleCmdFailed
 		}
 	case CmdSyncState:
-		// do nothing
+		h.OnPing(wsc, nil)
+		return nil, ErrNoResp
 	default:
 		return nil, ErrUnknownCmd
 	}

@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"freefrom.space/nobot/chat"
 	"github.com/asynkron/protoactor-go/actor"
 	"github.com/lxzan/gws"
@@ -129,7 +130,7 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 		} else {
 			log.Err(err).Msg("on msg: write msg failed")
 		}
-	} else {
+	} else if !errors.Is(err, ErrNoResp) {
 		log.Err(err).Msg("handle request failed")
 
 		var wsResp = WsResponse{
@@ -147,6 +148,7 @@ func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {
 			log.Err(err).Msg("write msg failed")
 		}
 	}
+
 	// tmp patch
 	if clientData.CanClose() {
 		socket.WriteClose(1000, []byte("done"))
