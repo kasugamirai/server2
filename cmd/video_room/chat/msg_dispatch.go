@@ -319,7 +319,8 @@ const (
 	HeaderAuthValue = "Bearer " + FreeFromAPIKey
 
 	// FreeFromAPIKey https://dashboard.daily.co/developers 参考这里
-	FreeFromAPIKey = "5dc2be5bbea222ab37bc926a7ecb50b6f1de0c35e38b514055c57dae1638e4d1"
+	FreeFromAPIKey           = "5dc2be5bbea222ab37bc926a7ecb50b6f1de0c35e38b514055c57dae1638e4d1"
+	EjectAfterElapsedSeconds = 30
 )
 
 type CreateRoomReq struct {
@@ -328,7 +329,12 @@ type CreateRoomReq struct {
 
 // RoomProps are room creation properties relevant to this demo.
 type RoomProps struct {
-	Exp int64 `json:"exp,omitempty"`
+	Exp               int64 `json:"exp,omitempty"`
+	MaxParticipants   int64 `json:"max_participants"`
+	EjectAfterElapsed int64 `json:"eject_after_elapsed"`
+	// Eject a meeting participant this many seconds after the participant joins the meeting.
+	// You can use this is a default length limit to prevent long meetings.
+	// This can be overridden by setting eject properties of a meeting token.
 
 	//EnablePrejoinUI bool  `json:"enable_prejoin_ui"`
 }
@@ -340,7 +346,9 @@ type CreateRoomRes struct {
 	Url        string    `json:"url"`
 	CreatedAt  time.Time `json:"created_at"`
 	Config     struct {
-		Exp int `json:"exp"`
+		Exp               int `json:"exp"`
+		MaxParticipants   int `json:"max_participants"`
+		EjectAfterElapsed int `json:"eject_after_elapsed"`
 	} `json:"config"`
 }
 
@@ -348,7 +356,9 @@ type CreateRoomRes struct {
 func BuildDailyRoom(expireTime time.Time) (*CreateRoomRes, error) {
 	req := CreateRoomReq{
 		Properties: RoomProps{
-			Exp: expireTime.Unix(),
+			Exp:               expireTime.Unix(),
+			MaxParticipants:   2,
+			EjectAfterElapsed: EjectAfterElapsedSeconds,
 		},
 	}
 
