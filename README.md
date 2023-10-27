@@ -6,7 +6,7 @@ freefrom backend service
 ## 使用当前目录的Dockerfile构建一个名为swiss的镜像，并使用latest作为其标签
 ```shell
 docker build -t swiss:latest .
-docker build -t chat:latest -f chat.Dockerfile
+docker build -t chat:latest -f chat.Dockerfile .
 ```
 ## 运行一个名为dev-postgres的容器实例，映射它的5432端口到主机的5432端口。
 ## 设置容器总是重新启动，并将数据持久化到名为pgdata的卷中。

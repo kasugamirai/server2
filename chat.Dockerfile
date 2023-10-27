@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM --platform=linux/arm64/v8 golang:1.21-bullseye AS build
+FROM --platform=linux/arm64/v8 golang:1.21.3-bullseye AS build
 
 WORKDIR /workspace/app
 
@@ -45,3 +45,4 @@ COPY --from=build /go-app /go-app
 USER nonroot:nonroot
 EXPOSE 8050
 ENTRYPOINT ["/go-app"]
+
