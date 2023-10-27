@@ -13,14 +13,8 @@ import (
 
 type (
 	WsHandler struct {
-		// 本服务器当前连接的 conn, key是用户公钥, hex格式
-		//sessions *gws.ConcurrentMap[string, *gws.Conn]
-
-		// 房间 状态 当前只在db中维护更新
-		//DbClient *chat.Client
-		roomUserMgr *RoomUserMgr
-
-		System *actor.ActorSystem
+		rum *RoomUserMgr
+		sys *actor.ActorSystem
 	}
 
 	WsServer struct {
@@ -35,13 +29,13 @@ const (
 )
 
 func NewWsServer(entClient *chat.Client, system *actor.ActorSystem, nodeID int64) (*WsServer, error) {
-	roomUserMgr, err := NewRoomUserMgr(entClient, nodeID)
+	rum, err := NewRoomUserMgr(entClient, nodeID)
 	if err != nil {
 		return nil, err
 	}
 	handler := &WsHandler{
-		roomUserMgr: roomUserMgr,
-		System:      system,
+		rum: rum,
+		sys: system,
 	}
 	wsUpgrader := gws.NewUpgrader(handler, &gws.ServerOption{
 		ReadAsyncEnabled: false,
@@ -68,14 +62,14 @@ func (c *WsServer) ServeHTTP(writer http.ResponseWriter, request *http.Request) 
 func NewWsAuthorize(h *WsHandler) func(*http.Request, gws.SessionStorage) bool {
 	return func(request *http.Request, session gws.SessionStorage) bool {
 		// 检查客户端请求参数是否合法, 其余的状态检查在连接建立后再检查, 这样可以简化(统一)处理,方便客户端获取错误返回值
-		userState, err := userStateFromRequest(request)
+		userState, err := userStateFromRequest(h.rum, request)
 		if err != nil {
 			log.Err(err).Msg("create user state failed")
 			return false
 		}
 
 		// 如果同一用户已经成功连接了, 拒绝同一公钥 新连接建立.
-		if h.roomUserMgr.IsUserOnline(userState.Pubkey) {
+		if h.rum.IsUserOnline(userState.Pubkey) {
 			log.Info().Msg("same pubkey user already connected, reject new conn")
 			return false
 		}
@@ -88,14 +82,14 @@ func NewWsAuthorize(h *WsHandler) func(*http.Request, gws.SessionStorage) bool {
 func (h *WsHandler) OnOpen(ws *gws.Conn) {
 	// 确保一个用户只能有一个活跃的ws连接.
 	// 连接建立之后, 即使断开重连,其 房间 状态也不会丢失
-	h.roomUserMgr.UserOnline(ws)
+	h.rum.UserOnline(ws)
 	// 设置 读写超时时间, ping + 等待间隔
 	_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
 }
 
 func (h *WsHandler) OnClose(socket *gws.Conn, err error) {
 	// note: write失败时 此回调也会被调用
-	h.roomUserMgr.UserOffline(socket)
+	h.rum.UserOffline(socket)
 }
 
 func (h *WsHandler) OnMessage(socket *gws.Conn, message *gws.Message) {

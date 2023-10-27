@@ -41,7 +41,9 @@ type (
 		StartedAt   time.Time
 
 		CloseOnFinish bool // tmp fix
-		mu            sync.Mutex
+
+		rum *RoomUserMgr
+		mu  sync.Mutex
 	}
 
 	CallRole  string
@@ -70,24 +72,26 @@ var (
 )
 
 // 检查ws 连接的查询字符串
-func userStateFromRequest(r *http.Request) (*UserState, error) {
-	req := &UserReqParam{}
+func userStateFromRequest(rum *RoomUserMgr, r *http.Request) (*UserState, error) {
+	req := UserReqParam{}
+
 	queryValues := r.URL.Query()
-	if err := formDecoder.Decode(req, queryValues); err != nil {
+	if err := formDecoder.Decode(&req, queryValues); err != nil {
 		return nil, err
 	}
-	if err := conform.Struct(context.Background(), req); err != nil {
+	if err := conform.Struct(context.Background(), &req); err != nil {
 		return nil, err
 	}
-	if err := validate.Struct(req); err != nil {
+	if err := validate.Struct(&req); err != nil {
 		return nil, err
 	}
 	if !req.verify() {
 		log.Error().Str("pubkey", req.Pubkey).Msg("Verification failed for pubkey")
 		return nil, ErrSignatureInvalid
 	}
-	userState := &UserState{UserReqParam: *req}
-	userState.Init()
+
+	userState := &UserState{UserReqParam: req}
+	userState.Init(rum)
 	return userState, nil
 }
 
@@ -123,9 +127,10 @@ func (us *UserReqParam) verify() bool {
 }
 
 // Init ws连接时初始化
-func (us *UserState) Init() {
+func (us *UserState) Init(rum *RoomUserMgr) {
 	us.ConnectedAt = time.Now()
 	us.RoomState = StateInit
+	us.rum = rum
 }
 
 // OffLine ws close的调用
@@ -307,4 +312,18 @@ func (us *UserState) Reject() bool {
 	us.CloseOnFinish = true
 
 	return true
+}
+
+func (us *UserState) OnCancel() {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.Role != CallRoleCallee || us.RoomState != StateInit {
+		log.Warn().
+			Str("room state", string(us.RoomState)).
+			Msg("on caller cancel: state or role error")
+	}
+
+	us.RoomState = StateCancelled
+	us.CloseOnFinish = true
 }

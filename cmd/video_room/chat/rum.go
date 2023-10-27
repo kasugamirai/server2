@@ -11,12 +11,10 @@ import (
 )
 
 type RoomUserMgr struct {
-	// 本服务器当前在线连接 conn, key是用户公钥, hex格式
-	onlineUsers *gws.ConcurrentMap[string, *gws.Conn]
+	onlineUsers *gws.ConcurrentMap[string, *gws.Conn] // 本服务器当前在线连接 conn, key是用户公钥, hex格式
+	userMap     *gws.ConcurrentMap[string, string]    // key: callee pubkey: value: caller pubkey
 	dbClient    *chat.Client
-	sfNode      *snowflake.Node
-	userMap1    *gws.ConcurrentMap[string, string]
-	userMap2    *gws.ConcurrentMap[string, string]
+	idGenerator *snowflake.Node
 }
 
 const (
@@ -33,9 +31,8 @@ func NewRoomUserMgr(entClient *chat.Client, nodeID int64) (*RoomUserMgr, error) 
 	return &RoomUserMgr{
 		onlineUsers: gws.NewConcurrentMap[string, *gws.Conn](16),
 		dbClient:    entClient,
-		sfNode:      snowflakeNode,
-		userMap1:    gws.NewConcurrentMap[string, string](16),
-		userMap2:    gws.NewConcurrentMap[string, string](16),
+		idGenerator: snowflakeNode,
+		userMap:     gws.NewConcurrentMap[string, string](16),
 	}, nil
 }
 
@@ -49,9 +46,15 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 	userState := MustGetUserState(wsc)
 
 	m.onlineUsers.Store(userState.Pubkey, wsc)
-	time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+3), func() {
-		m.TimeoutCheck(wsc, userState)
-	})
+	if userState.Role == CallRoleCaller {
+		time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+3), func() {
+			m.CallerTimeoutCheck(wsc, userState)
+		})
+	} else {
+		time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+3), func() {
+			m.CalleeTimeoutCheck(wsc, userState)
+		})
+	}
 	log.Debug().
 		Str("user", userState.Pubkey).
 		Msg("ws opened")
@@ -60,26 +63,29 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 // UserOffline on close 用户断开连接时执行
 func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 	userState := MustGetUserState(wsc)
+
 	// 从在线用户中删除
 	m.onlineUsers.Delete(userState.Pubkey)
 
-	// 按照设计, 聊天开始后,用户意外断线需要保存状态,以便重连
-	//if userState.RoomState == StateStarted {}
+	userState.mu.Lock()
+	defer userState.mu.Unlock()
 
-	userState.OffLine()
+	// 聊天开始后,用户意外断线需要保存状态,以便重连
+	if userState.RoomState == StateStarted {
+
+	}
+
 	log.Info().
 		Str("user", userState.Pubkey).
 		Msg("ws on close")
 }
 
-func (m *RoomUserMgr) getPeerUser(userState *UserState) {
-	//if peerSock, exist := m.onlineUsers.Load(userState.PeerPubkey); exist {
-	//}
+// CallerTimeoutCheck 主叫 开始呼叫30秒之后, 如果没有接通 或者拒绝,则超时结束.
+// 主叫在线时会发来取消消息. 如果收不到服务器也自动做对应清理
+func (m *RoomUserMgr) CallerTimeoutCheck(wsc *gws.Conn, userState *UserState) {
 }
 
-// TimeoutCheck 主叫 开始呼叫30秒之后, 如果没有接通 或者拒绝,则超时结束.
-// 主叫在线时会发来取消消息. 如果收不到服务器也自动做对应清理
-func (m *RoomUserMgr) TimeoutCheck(wsc *gws.Conn, userState *UserState) {
+func (m *RoomUserMgr) CalleeTimeoutCheck(wsc *gws.Conn, userState *UserState) {
 }
 
 func (m *RoomUserMgr) CreateCall(ctx context.Context,
@@ -88,6 +94,8 @@ func (m *RoomUserMgr) CreateCall(ctx context.Context,
 	// 检查参数 被叫不能是自己
 	if userState.Pubkey == request.PeerPubkey ||
 		userState.RoomState != StateInit || userState.Role != CallRoleCaller {
+		log.Info().
+			Msgf("bad args & state: %v", userState)
 		return nil, ErrBadRequestValidate
 	}
 
@@ -101,13 +109,12 @@ func (m *RoomUserMgr) CreateCall(ctx context.Context,
 	}
 	// 限定一个用户只能发起一个连接之后, 用户在一台设备发起通话之后,再别的设备就没法建立连接了. 错误另外处理
 	//resp.Error.ToastKey = "video_call_toast_device_block"
-	content, err := userState.CreateRoom(m.sfNode, request.PeerPubkey)
+	content, err := userState.CreateRoom(m.idGenerator, request.PeerPubkey)
 	if err != nil {
 		return nil, err
 	}
 
-	m.userMap1.Store(userState.Pubkey, request.PeerPubkey)
-	m.userMap2.Store(request.PeerPubkey, userState.Pubkey)
+	m.userMap.Store(request.PeerPubkey, userState.Pubkey)
 
 	resp.Error = nil
 	resp.Content = content
@@ -126,14 +133,13 @@ func (m *RoomUserMgr) CancelCall(ctx context.Context, userState *UserState, requ
 		return res, nil
 	}
 
-	callee, exist := m.userMap1.Load(userState.Pubkey)
-	if !exist {
-		res.Reason = "internal error"
-		return res, nil
-	}
 	// 如果被叫方已经接入,但还处于等待状态(没有选择 加入 还是 拒绝), 通知📢被叫方呼叫已取消
-	if peerSock, exist := m.onlineUsers.Load(callee); exist {
+	if peerSock, exist := m.onlineUsers.Load(userState.PeerPubkey); exist {
 		log.Info().Msg("callee online, notify cancel msg")
+
+		pus := MustGetUserState(peerSock)
+		pus.OnCancel()
+
 		SendMsgToClient(peerSock, NotifyCancelChat, CancelChatNotify{
 			RoomID: userState.RoomID.String(),
 			Reason: request.Reason,
@@ -143,8 +149,7 @@ func (m *RoomUserMgr) CancelCall(ctx context.Context, userState *UserState, requ
 	}
 	res.Ok = true
 
-	m.userMap1.Delete(userState.Pubkey)
-	m.userMap2.Delete(userState.PeerPubkey)
+	m.userMap.Delete(userState.PeerPubkey)
 
 	return res, nil
 }
@@ -164,29 +169,33 @@ func (m *RoomUserMgr) AcceptChat(ctx context.Context, userState *UserState,
 		return defaultCatchAllErrResp, nil
 	}
 
-	callerPubkey, shouldExist := m.userMap2.Load(userState.Pubkey)
+	// 从服务器端保存的 呼叫信息中,找到被叫对应的主叫
+	callerPubkey, shouldExist := m.userMap.Load(userState.Pubkey)
 	if !shouldExist {
 		log.Debug().Msg("caller not found")
 		return defaultCatchAllErrResp, nil
 	}
+
 	// 通知主叫. 如果主叫不在线,按错误处理
-	peerSock, exist := m.onlineUsers.Load(callerPubkey)
+	callerSock, exist := m.onlineUsers.Load(callerPubkey)
 	if !exist {
 		log.Debug().Msg("caller not online")
 		return defaultCatchAllErrResp, nil
 	}
 
 	now := time.Now()
-	peerUserState := MustGetUserState(peerSock)
-	if !userState.JoinRoom(peerUserState, &now) {
+	callerUserState := MustGetUserState(callerSock)
+	if !userState.JoinRoom(callerUserState, &now) {
 		return defaultCatchAllErrResp, nil
 	}
-	SendMsgToClient(peerSock, NotifyAcceptChat, EmptyMsgNotify{})
-	// 创建token
+
+	SendMsgToClient(callerSock, NotifyAcceptChat, EmptyMsgNotify{})
+
+	// 获取主叫创建房间时的 daily room URL
 	defaultCatchAllErrResp.Error = nil
 	defaultCatchAllErrResp.Content = &AcceptCallOK{
-		DailyRoomURL:     peerUserState.RoomDailyURL,
-		TokenExpiredTime: peerUserState.CreatedAt.Add(DailyTokenExpireTimeSeconds * time.Second).Unix(),
+		DailyRoomURL:     callerUserState.RoomDailyURL,
+		TokenExpiredTime: callerUserState.CreatedAt.Add(DailyTokenExpireTimeSeconds * time.Second).Unix(),
 	}
 	return defaultCatchAllErrResp, nil
 }
@@ -198,7 +207,7 @@ func (m *RoomUserMgr) RejectChat(ctx context.Context, userState *UserState,
 	if !userState.CanReject() {
 		return res, nil
 	}
-	callerPubKey, exist := m.userMap2.Load(userState.Pubkey)
+	callerPubKey, exist := m.userMap.Load(userState.Pubkey)
 	if !exist {
 		log.Info().Msg("reject call: caller not found")
 		return res, nil
@@ -207,8 +216,8 @@ func (m *RoomUserMgr) RejectChat(ctx context.Context, userState *UserState,
 	if !userState.Reject() {
 		log.Info().Msg("reject failed")
 	}
-	m.userMap1.Delete(userState.PeerPubkey)
-	m.userMap2.Delete(userState.Pubkey)
+
+	m.userMap.Delete(userState.Pubkey)
 
 	// 通知主叫 TODO 恰好主叫不在线,这种情况暂不处理
 	if peerSock, exist := m.onlineUsers.Load(callerPubKey); exist {
@@ -240,16 +249,13 @@ func (m *RoomUserMgr) EndChat(ctx context.Context, userState *UserState, request
 	}
 	if userState.EndCall() {
 		res.Ok = true
-		var caller, callee string
+		var callee string
 		if userState.Role == CallRoleCaller {
-			caller = userState.Pubkey
 			callee = userState.PeerPubkey
 		} else if userState.Role == CallRoleCallee {
-			caller = userState.PeerPubkey
 			callee = userState.Pubkey
 		}
-		m.userMap1.Delete(caller)
-		m.userMap2.Delete(callee)
+		m.userMap.Delete(callee)
 	} else {
 		log.Warn().Msg("end call failed")
 	}

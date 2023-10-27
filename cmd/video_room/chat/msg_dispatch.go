@@ -64,7 +64,7 @@ func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData 
 			return nil, ErrBadRequestValidate
 		}
 
-		if resp, err := h.roomUserMgr.CreateCall(ctx, clientData, &request); err == nil {
+		if resp, err := h.rum.CreateCall(ctx, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -81,7 +81,7 @@ func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData 
 			return nil, ErrBadRequestValidate
 		}
 
-		if resp, err := h.roomUserMgr.AcceptChat(ctx, clientData, &request); err == nil {
+		if resp, err := h.rum.AcceptChat(ctx, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -97,7 +97,7 @@ func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData 
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := h.roomUserMgr.RejectChat(ctx, clientData, &request); err == nil {
+		if resp, err := h.rum.RejectChat(ctx, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -112,7 +112,7 @@ func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData 
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := h.roomUserMgr.CancelCall(ctx, clientData, &request); err == nil {
+		if resp, err := h.rum.CancelCall(ctx, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -127,7 +127,7 @@ func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData 
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := h.roomUserMgr.EndChat(ctx, clientData, &request); err == nil {
+		if resp, err := h.rum.EndChat(ctx, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
@@ -142,7 +142,7 @@ func HandleRequest(ctx context.Context, h *WsHandler, wsc *gws.Conn, clientData 
 		if err := validate.Struct(&request); err != nil {
 			return nil, ErrBadRequestValidate
 		}
-		if resp, err := h.roomUserMgr.RestoreCall(ctx, clientData, &request); err == nil {
+		if resp, err := h.rum.RestoreCall(ctx, clientData, &request); err == nil {
 			wsResp.Data = resp
 			wsResp.Ok = true
 		} else {
