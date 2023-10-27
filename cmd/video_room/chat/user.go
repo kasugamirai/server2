@@ -64,6 +64,7 @@ const (
 	StateEnded     RoomState = "ended"
 	StateRejected  RoomState = "rejected"
 	StateCancelled RoomState = "cancelled"
+	StateRejoin    RoomState = "rejoin"
 )
 
 var (
@@ -149,7 +150,7 @@ func (us *UserState) CreateRoom(sfNode *snowflake.Node, peerPubKey string) (*Cre
 
 	createdTime := time.Now()
 	expiredTime := createdTime.Add(DailyTokenExpireTimeSeconds * time.Second)
-	dailyRoomInfo, err := BuildDailyRoom(expiredTime)
+	dailyRoomInfo, err := BuildDailyRoom(&expiredTime)
 	if err != nil {
 		log.Err(err).Msg("build daily room url failed")
 		return nil, err
@@ -349,4 +350,36 @@ func (us *UserState) IsWaitingForStart() bool {
 	}
 
 	return false
+}
+
+func (us *UserState) Rejoin(preUS *UserState) bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState != StateInit {
+		log.Warn().Msg("state should be init")
+	}
+
+	us.RoomState = StateRejoin
+
+	us.PeerPubkey = preUS.PeerPubkey
+	us.RoomDailyURL = preUS.RoomDailyURL
+	us.RoomID = preUS.RoomID
+	us.CreatedAt = preUS.CreatedAt
+	us.StartedAt = preUS.StartedAt
+
+	return true
+}
+
+func (us *UserState) Restore() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState != StateRejoin {
+		log.Warn().Msg("state should be init")
+		return false
+	}
+
+	us.RoomState = StateStarted
+	return true
 }

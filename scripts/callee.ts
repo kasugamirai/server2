@@ -38,6 +38,7 @@ const helpText=`
 j: join
 r: reject
 e: end
+rj: rejoin
 h: show help
 `
 
@@ -53,6 +54,8 @@ for await (const line of readLines(Deno.stdin)) {
         wsc.send(wrapReq(Cmd.CmdAcceptChat, {}))
     } else if (line === 'r'){
         wsc.send(wrapReq(Cmd.CmdRejectChat, {}))
+    } else if (line === 'rj'){
+        wsc.send(wrapReq(Cmd.CmdRestoreCall, {}))
     } else if (line === 'e') {
         wsc.send(wrapReq(Cmd.CmdEndChat, {}))
     } else {

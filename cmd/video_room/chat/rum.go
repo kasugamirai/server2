@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"freefrom.space/nobot/chat"
-	"freefrom.space/nobot/chat/room"
 	"github.com/bwmarrin/snowflake"
 	"github.com/lxzan/gws"
 	"github.com/rs/zerolog/log"
@@ -81,7 +80,6 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 	defer userState.mu.Unlock()
 	// 聊天开始后,用户意外断线需要保存状态,以便重连
 	if userState.RoomState == StateStarted {
-		log.Info().Msg("offline with call end")
 		peerWsc, online := m.onlineUsers.Load(userState.PeerPubkey)
 		if online {
 			log.Info().Msg("offline with call end, peer is online")
@@ -89,7 +87,6 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 			if peerUserState.RoomState != StateStarted {
 				log.Warn().Msg("illegal state detected")
 			}
-
 			tickCtx, cancel := context.WithCancel(context.Background())
 			offlineTicker := time.NewTicker(time.Second)
 			go func() {
@@ -126,6 +123,15 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 							PeerPingTime: 0,
 							PeerOnline:   true,
 						})
+						newWsc, found := m.onlineUsers.Load(userState.Pubkey)
+						if found {
+							log.Debug().Bool("old new wsc should be different", newWsc != wsc).
+								Msg("cancel before call timeout")
+							newUS := MustGetUserState(newWsc)
+							if !newUS.Rejoin(userState) {
+								log.Info().Msg("rejoin failed")
+							}
+						}
 						return
 					}
 				}
@@ -331,44 +337,12 @@ func (m *RoomUserMgr) EndChat(ctx context.Context, userState *UserState, request
 	return res, nil
 }
 
-func (m *RoomUserMgr) RestoreCall(ctx context.Context, userState *UserState,
-	request *RestoreCallReq) (*RestoreCallRes, error) {
+func (m *RoomUserMgr) RestoreCall(ctx context.Context, userState *UserState, request *RestoreCallReq) (*RestoreCallRes, error) {
 	res := &RestoreCallRes{}
-	// 这块需要常规部分全部完成之后再调试,确定
-	// 从用户公钥, 获取用户当前状态: 是否在通话中. 是的话,重新生成token, 设置为online状态,恢复
-	// 无法恢复(房间不存在,房间已经结束) 返回false,用户需要发起新的呼叫请求
-
-	_, err := m.dbClient.Room.Query().
-		Where(
-			room.StateIn(room.StateCreated, room.StateStarted),
-			room.EndedAtIsNil(),
-			room.Or(
-				room.CallerEQ(userState.Pubkey),
-				room.CalleeEQ(userState.Pubkey),
-			),
-		).
-		First(ctx)
-	if chat.IsNotFound(err) {
-		res.Ok = false
-		res.Reason = "room not found"
-		return res, nil
-	} else if err != nil {
-		return nil, err
-	}
-
-	//var peerPubKey string
-	//if tRoom.Caller == userState.Pubkey {
-	//	peerPubKey = tRoom.Callee
-	//} else {
-	//	peerPubKey = tRoom.Caller
-	//}
-	//
-	//if peerSock, exist := h.onlineUsers.Load(peerPubKey); exist {
-	//	peerClientData := MustGetUserState(peerSock)
-	//}
-	expireTime := time.Now().Add(3 * time.Minute)
-
-	res.Ok = true
-	res.TokenExpiredTime = expireTime.Unix()
+	res.Ok = userState.Restore()
+	log.Info().
+		Interface("us", userState).
+		Bool("ok?", res.Ok).
+		Msg("restore call")
 	return res, nil
 }

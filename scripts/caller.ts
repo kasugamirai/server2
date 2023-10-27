@@ -39,6 +39,7 @@ const helpText=`
 c: create
 x: cancel
 e: end
+rj: rejoin
 h: show help
 `
 
@@ -59,6 +60,8 @@ for await (const line of readLines(Deno.stdin)) {
         }))
     } else if (line === 'e'){
         wsc.send(wrapReq(Cmd.CmdEndChat, {}))
+    } else if (line === 'rj'){
+        wsc.send(wrapReq(Cmd.CmdRestoreCall, {}))
     } else if (line === 'x'){
         wsc.send(wrapReq(Cmd.CmdCancelChat, {
             reason: '就是开不了口让她知道'

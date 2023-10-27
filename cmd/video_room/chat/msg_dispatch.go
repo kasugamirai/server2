@@ -206,7 +206,7 @@ type (
 	}
 
 	RestoreCallReq struct {
-		DisplayName string `json:"display_name" validate:"required" mod:"trim" form:"display_name"`
+		DisplayName string `json:"display_name" validate:"" mod:"trim" form:"display_name"`
 		AvatarURL   string `json:"avatar_url" validate:"" form:"avatar_url"`
 	}
 
@@ -358,7 +358,7 @@ type CreateRoomRes struct {
 }
 
 // BuildDailyRoom https://docs.daily.co/reference/rest-api/rooms/create-room
-func BuildDailyRoom(expireTime time.Time) (*CreateRoomRes, error) {
+func BuildDailyRoom(expireTime *time.Time) (*CreateRoomRes, error) {
 	req := CreateRoomReq{
 		Properties: RoomProps{
 			Exp:               expireTime.Unix(),

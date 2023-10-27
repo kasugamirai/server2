@@ -4,6 +4,7 @@ export const Cmd = {
     CmdRejectChat: "RejectCall",
     CmdCancelChat: "CancelCall",
     CmdEndChat: "EndCall",
+    CmdRestoreCall : "RestoreCall",
 
     NotifyAcceptChat: "NotifyAcceptCall",
     NotifyRejectChat: "NotifyRejectCall",
