@@ -184,6 +184,8 @@ const (
 	CmdSyncState = "SyncState" // 状态同步命令. 客户端定时请求,服务器返回最新状态
 	// 服务器检测到状态变化时,也会主动推送更新给客户端
 
+	NotifyAlreadyOnline = "NotifyAlreadyOnline"
+
 	// 通知类消息,服务器主动发给客户端
 	// 主叫取消通话后, 服务器通知 被叫的命令
 
@@ -303,6 +305,10 @@ type (
 		RoomState    string `json:"room_state"`
 		PeerPingTime int64  `json:"peer_ping_time"` // 主叫上次活动时间. 单位:秒数
 		PeerOnline   bool   `json:"peer_online"`
+	}
+
+	DuplicateNotify struct {
+		ToastKey string `json:"toast_key" validate:"oneof=video_call_toast_on_call_block video_call_toast_device_block"`
 	}
 
 	EmptyMsgNotify struct {

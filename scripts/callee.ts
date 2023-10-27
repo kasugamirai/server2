@@ -41,7 +41,7 @@ e: end
 rj: rejoin
 h: show help
 `
-
+console.log(helpText)
 // 简易的异步输入事件读取, 执行命令操作. 内置的浏览器API prompt alert等会阻塞住event loop,无法使用
 for await (const line of readLines(Deno.stdin)) {
     if (line === 'q') {

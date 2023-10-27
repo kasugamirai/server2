@@ -53,7 +53,8 @@ type (
 )
 
 const (
-	WsSessionKeyClientID = "WsSessionKeyClientID"
+	WsSessionKeyClientID       = "WsSessionKeyClientID"
+	WsSessionKeyCloseDuplicate = "WsSessionKeyCloseDuplicate"
 
 	CallRoleCaller CallRole = "caller"
 	CallRoleCallee CallRole = "callee"
@@ -352,6 +353,7 @@ func (us *UserState) IsWaitingForStart() bool {
 	return false
 }
 
+// Rejoin 有效时间内重连上来后,设置重连状态
 func (us *UserState) Rejoin(preUS *UserState) bool {
 	us.mu.Lock()
 	defer us.mu.Unlock()
@@ -371,6 +373,7 @@ func (us *UserState) Rejoin(preUS *UserState) bool {
 	return true
 }
 
+// Restore 重连状态下期待客户端发一个 恢复指令, 修改状态为 开启. (以便后续可以执行end call)
 func (us *UserState) Restore() bool {
 	us.mu.Lock()
 	defer us.mu.Unlock()

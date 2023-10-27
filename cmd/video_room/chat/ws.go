@@ -68,12 +68,6 @@ func NewWsAuthorize(h *WsHandler) func(*http.Request, gws.SessionStorage) bool {
 			log.Err(err).Msg("create user state failed")
 			return false
 		}
-
-		// 如果同一用户已经成功连接了, 拒绝同一公钥 新连接建立.
-		if h.rum.IsUserOnline(userState.Pubkey) {
-			log.Info().Msg("same pubkey user already connected, reject new conn")
-			return false
-		}
 		// 保存连接参数到session store
 		session.Store(WsSessionKeyClientID, userState)
 		return true
@@ -88,8 +82,8 @@ func (h *WsHandler) OnOpen(ws *gws.Conn) {
 	_ = ws.SetDeadline(time.Now().Add(PingInterval + PingWait))
 }
 
+// OnClose write失败时 此回调也会被调用
 func (h *WsHandler) OnClose(socket *gws.Conn, err error) {
-	// note: write失败时 此回调也会被调用
 	h.rum.UserOffline(socket)
 }
 

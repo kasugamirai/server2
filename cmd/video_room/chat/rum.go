@@ -38,14 +38,27 @@ func NewRoomUserMgr(entClient *chat.Client, nodeID int64) (*RoomUserMgr, error) 
 	}, nil
 }
 
-func (m *RoomUserMgr) IsUserOnline(pubkey string) bool {
-	_, ok := m.onlineUsers.Load(pubkey)
-	return ok
-}
-
 // UserOnline on open 时调用
 func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 	userState := MustGetUserState(wsc)
+	log.Debug().Str("user", userState.Pubkey).Msg("ws open")
+
+	if _, ok := m.onlineUsers.Load(userState.Pubkey); ok {
+		log.Info().Msg("same pubkey user already connected, set force close")
+		//ntf := DuplicateNotify{
+		//	ToastKey: "video_call_toast_device_block",
+		//}
+		resp := &CreateChatRes{
+			Error: &CreateCallFailed{
+				Code:     1,
+				ToastKey: "video_call_toast_device_block",
+			},
+		}
+		SendMsgToClient(wsc, NotifyAlreadyOnline, resp)
+		wsc.WriteClose(1000, []byte("duplicate session"))
+		wsc.Session().Store(WsSessionKeyCloseDuplicate, true)
+		return
+	}
 
 	m.onlineUsers.Store(userState.Pubkey, wsc)
 	if userState.Role == CallRoleCaller {
@@ -57,7 +70,6 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 			m.CalleeTimeoutCheck(wsc, userState)
 		})
 	}
-	log.Debug().Str("user", userState.Pubkey).Msg("ws opened")
 
 	if cancel, found := m.waitingRestoreMap.Load(userState.Pubkey); found {
 		cancel()
@@ -71,6 +83,13 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 
 	if userState.autoCancelTimer != nil {
 		userState.autoCancelTimer.Stop()
+	}
+
+	if _, found := wsc.Session().Load(WsSessionKeyCloseDuplicate); found {
+		log.Debug().Msg("force close, skip remove online user")
+		return
+	} else {
+		log.Debug().Msg("normal offline check")
 	}
 
 	// 从在线用户中删除
