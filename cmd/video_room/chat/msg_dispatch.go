@@ -38,7 +38,7 @@ func SendMsgToClient(sock *gws.Conn, cmd string, msgPayload any) {
 		us := MustGetUserState(sock)
 		if us.CloseOnFinish {
 			log.Info().Msg("send notify msg to peer, close ws after send")
-			sock.WriteClose(1000, []byte("call session end"))
+			sock.WriteClose(1000, []byte("session finished with close flag"))
 		}
 	}
 }

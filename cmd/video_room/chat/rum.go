@@ -47,17 +47,13 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 
 	m.onlineUsers.Store(userState.Pubkey, wsc)
 	if userState.Role == CallRoleCaller {
-		timer := time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+1), func() {
+		userState.autoCancelTimer = time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+1), func() {
 			m.CallerTimeoutCheck(wsc, userState)
 		})
-
-		userState.timeoutStopper = func() { timer.Stop() }
-
 	} else {
-		timer := time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+1), func() {
+		userState.autoCancelTimer = time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+1), func() {
 			m.CalleeTimeoutCheck(wsc, userState)
 		})
-		userState.timeoutStopper = func() { timer.Stop() }
 	}
 	log.Debug().
 		Str("user", userState.Pubkey).
@@ -67,9 +63,12 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 // UserOffline on close 用户断开连接时执行
 func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 	userState := MustGetUserState(wsc)
+	log.Info().
+		Str("user", userState.Pubkey).
+		Msg("ws close, user offline")
 
-	if userState.timeoutStopper != nil {
-		userState.timeoutStopper()
+	if userState.autoCancelTimer != nil {
+		userState.autoCancelTimer.Stop()
 	}
 
 	// 从在线用户中删除
@@ -83,9 +82,6 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 
 	}
 
-	log.Info().
-		Str("user", userState.Pubkey).
-		Msg("ws on close")
 }
 
 // CallerTimeoutCheck 主叫 开始呼叫30秒之后, 如果没有接通 或者拒绝,则超时结束.
@@ -99,7 +95,6 @@ func (m *RoomUserMgr) CallerTimeoutCheck(wsc *gws.Conn, userState *UserState) {
 		if found {
 			pus := MustGetUserState(calleeWsc)
 			pus.OnCancel()
-
 			SendMsgToClient(calleeWsc, NotifyCancelChat, CancelChatNotify{
 				RoomID: userState.RoomID.String(),
 				Reason: "timeout auto cancel",

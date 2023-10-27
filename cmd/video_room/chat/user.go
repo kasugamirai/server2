@@ -42,7 +42,7 @@ type (
 
 		CloseOnFinish bool // tmp fix
 
-		timeoutStopper func()
+		autoCancelTimer *time.Timer
 
 		rum *RoomUserMgr
 		mu  sync.Mutex
@@ -339,6 +339,7 @@ func (us *UserState) IsWaitingForCreate() bool {
 
 	return false
 }
+
 func (us *UserState) IsWaitingForStart() bool {
 	us.mu.Lock()
 	defer us.mu.Unlock()
