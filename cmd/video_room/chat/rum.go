@@ -47,13 +47,17 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 
 	m.onlineUsers.Store(userState.Pubkey, wsc)
 	if userState.Role == CallRoleCaller {
-		time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+3), func() {
+		timer := time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+1), func() {
 			m.CallerTimeoutCheck(wsc, userState)
 		})
+
+		userState.timeoutStopper = func() { timer.Stop() }
+
 	} else {
-		time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+3), func() {
+		timer := time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+1), func() {
 			m.CalleeTimeoutCheck(wsc, userState)
 		})
+		userState.timeoutStopper = func() { timer.Stop() }
 	}
 	log.Debug().
 		Str("user", userState.Pubkey).
@@ -63,6 +67,10 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 // UserOffline on close 用户断开连接时执行
 func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 	userState := MustGetUserState(wsc)
+
+	if userState.timeoutStopper != nil {
+		userState.timeoutStopper()
+	}
 
 	// 从在线用户中删除
 	m.onlineUsers.Delete(userState.Pubkey)
@@ -83,6 +91,21 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 // CallerTimeoutCheck 主叫 开始呼叫30秒之后, 如果没有接通 或者拒绝,则超时结束.
 // 主叫在线时会发来取消消息. 如果收不到服务器也自动做对应清理
 func (m *RoomUserMgr) CallerTimeoutCheck(wsc *gws.Conn, userState *UserState) {
+	if userState.IsWaitingForCreate() {
+		wsc.WriteClose(1000, []byte("should create call"))
+	} else if userState.IsWaitingForStart() {
+		wsc.WriteClose(1000, []byte("should cancel, reject or accept"))
+		calleeWsc, found := m.onlineUsers.Load(userState.PeerPubkey)
+		if found {
+			pus := MustGetUserState(calleeWsc)
+			pus.OnCancel()
+
+			SendMsgToClient(calleeWsc, NotifyCancelChat, CancelChatNotify{
+				RoomID: userState.RoomID.String(),
+				Reason: "timeout auto cancel",
+			})
+		}
+	}
 }
 
 func (m *RoomUserMgr) CalleeTimeoutCheck(wsc *gws.Conn, userState *UserState) {

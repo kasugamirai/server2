@@ -42,6 +42,8 @@ type (
 
 		CloseOnFinish bool // tmp fix
 
+		timeoutStopper func()
+
 		rum *RoomUserMgr
 		mu  sync.Mutex
 	}
@@ -62,7 +64,6 @@ const (
 	StateEnded     RoomState = "ended"
 	StateRejected  RoomState = "rejected"
 	StateCancelled RoomState = "cancelled"
-	StateException RoomState = "exception"
 )
 
 var (
@@ -326,4 +327,25 @@ func (us *UserState) OnCancel() {
 
 	us.RoomState = StateCancelled
 	us.CloseOnFinish = true
+}
+
+func (us *UserState) IsWaitingForCreate() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState == StateInit {
+		return true
+	}
+
+	return false
+}
+func (us *UserState) IsWaitingForStart() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.RoomState == StateCreated {
+		return true
+	}
+
+	return false
 }
