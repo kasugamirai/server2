@@ -74,20 +74,12 @@ func (p *ApiHandler) GetLatestAppVersions(ctx context.Context) (*ogent.GetLatest
 }
 
 func (p *ApiHandler) UpdateAppVersions(ctx context.Context, req ogent.OptUpdateAppVersionsReq) (*ogent.UpdateAppVersionsOK, error) {
-	data, err := readFileContent(filepath)
-	if err != nil {
-		log.Error().Err(err).Msg("An error occurred while reading file")
-		return nil, err
+	config := AppConfig{
+		Latest: Versions{
+			Android: req.Value.AndroidVersion,
+			IOS:     req.Value.IosVersion,
+		},
 	}
-
-	config, err := parseYAML(data)
-	if err != nil {
-		return nil, err
-	}
-
-	config.Latest.Android = req.Value.AndroidVersion
-	config.Latest.IOS = req.Value.IosVersion
-
 	updatedYAMLData, err := updateYAML(config)
 	if err != nil {
 		log.Error().Err(err).Msg("An error occurred while updating YAML")
