@@ -30,6 +30,105 @@
     }
   ],
   "paths": {
+    "/app/versions": {
+      "get": {
+        "tags": [
+          "App"
+        ],
+        "summary": "Get Latest App Versions",
+        "description": "Fetches the latest versions of the app for Android and iOS",
+        "operationId": "GetLatestAppVersions",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "android_version": {
+                      "description": "latest android app version",
+                      "type": "string"
+                    },
+                    "ios_version": {
+                      "description": "latest ios app version",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "android_version",
+                    "ios_version"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "App"
+        ],
+        "summary": "Update App Versions",
+        "description": "Updates the latest versions of the app for Android and iOS in the database",
+        "operationId": "UpdateAppVersions",
+        "requestBody": {
+          "description": "New app versions data",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "android_version": {
+                    "description": "android app version",
+                    "type": "string"
+                  },
+                  "ios_version": {
+                    "description": "ios app version",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "android_version",
+                  "ios_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Version numbers updated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "description": "operation ok",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SecurityScheme": []
+          }
+        ]
+      }
+    },
     "/verified_info": {
       "get": {
         "tags": [

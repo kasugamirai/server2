@@ -1,4 +1,4 @@
-import {AlicePubKey, BobPubKey, Cmd, apiPath, wrapReq} from "./defs.ts";
+import {BobPubKey, Cmd, apiPath, wrapReq} from "./defs.ts";
 import {readLines} from "https://deno.land/std@0.204.0/io/read_lines.ts";
 
 // 模拟被叫流程
