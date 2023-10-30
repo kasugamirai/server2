@@ -331,7 +331,7 @@ const (
 
 	// FreeFromAPIKey https://dashboard.daily.co/developers 参考这里
 	FreeFromAPIKey           = "5dc2be5bbea222ab37bc926a7ecb50b6f1de0c35e38b514055c57dae1638e4d1"
-	EjectAfterElapsedSeconds = 60 * 30
+	EjectAfterElapsedSeconds = 60 * 120
 )
 
 type CreateRoomReq struct {
