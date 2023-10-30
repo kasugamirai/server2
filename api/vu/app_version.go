@@ -2,100 +2,85 @@ package vu
 
 import (
 	"context"
+	"freefrom.space/nobot/core"
+	"freefrom.space/nobot/core/appversion"
+	"freefrom.space/nobot/core/platform"
 	ogent "freefrom.space/nobot/ogent/vp"
 	"github.com/rs/zerolog/log"
-	"gopkg.in/yaml.v3"
-	"os"
 )
 
-const filepath = "appVersion.yaml"
-
-type AppConfig struct {
-	Latest Versions `yaml:"latest"`
-}
-
-type Versions struct {
-	Android string `yaml:"android"`
-	IOS     string `yaml:"ios"`
-}
-
-func readFileContent(filepath string) ([]byte, error) {
-	return os.ReadFile(filepath)
-}
-
-func parseYAML(data []byte) (AppConfig, error) {
-	var config AppConfig
-	err := yaml.Unmarshal(data, &config)
-	if err != nil {
-		log.Error().Err(err).Msg("An error occurred while parsing YAML")
-	}
-	return config, err
-}
-
-func getAppVersions(config AppConfig) (string, string, error) {
-	return config.Latest.Android, config.Latest.IOS, nil
-}
-
-func writeToFile(filepath string, data []byte) error {
-	return os.WriteFile(filepath, data, 0644)
-}
-
-func updateYAML(data AppConfig) ([]byte, error) {
-	return yaml.Marshal(&data)
-}
-
 func (p *ApiHandler) GetLatestAppVersions(ctx context.Context) (*ogent.GetLatestAppVersionsOK, error) {
-	data, err := readFileContent(filepath)
+	androidVersion, err := p.DbClient.AppVersion.Query().
+		Where(appversion.HasPlatformWith(platform.IDEQ("android"))).
+		Order(core.Desc(appversion.FieldReleaseDate)).
+		First(ctx)
 	if err != nil {
-		log.Error().Err(err).Msg("An error occurred while reading file")
+		log.Error().
+			Err(err).
+			Msg("An error occurred while fetching the latest android version")
 		return nil, err
 	}
 
-	config, err := parseYAML(data)
+	iosVersion, err := p.DbClient.AppVersion.Query().
+		Where(appversion.HasPlatformWith(platform.IDEQ("ios"))).
+		Order(core.Desc(appversion.FieldReleaseDate)).
+		First(ctx)
 	if err != nil {
+		log.Error().
+			Err(err).
+			Msg("An error occurred while fetching the latest ios version")
 		return nil, err
 	}
-
-	androidVersion, iosVersion, err := getAppVersions(config)
-	if err != nil {
-		log.Error().Err(err).Msg("An error occurred while getting app versions")
-		return nil, err
-	}
-
-	log.Info().
-		Str("android_version", androidVersion).
-		Str("ios_version", iosVersion).
-		Msg("Fetched latest app versions from YAML")
 
 	return &ogent.GetLatestAppVersionsOK{
-		AndroidVersion: androidVersion,
-		IosVersion:     iosVersion,
+		AndroidVersion: androidVersion.Version,
+		IosVersion:     iosVersion.Version,
 	}, nil
 }
 
 func (p *ApiHandler) UpdateAppVersions(ctx context.Context, req ogent.OptUpdateAppVersionsReq) (*ogent.UpdateAppVersionsOK, error) {
-	config := AppConfig{
-		Latest: Versions{
-			Android: req.Value.AndroidVersion,
-			IOS:     req.Value.IosVersion,
-		},
-	}
-	updatedYAMLData, err := updateYAML(config)
+	// Fetch Android platform ID
+	androidPlatform, err := p.DbClient.Platform.Query().Where(platform.IDEQ("android")).Only(ctx)
 	if err != nil {
-		log.Error().Err(err).Msg("An error occurred while updating YAML")
+		log.Error().
+			Err(err).
+			Msg("An error occurred while fetching Android platform ID")
 		return nil, err
 	}
 
-	err = writeToFile(filepath, updatedYAMLData)
+	// Insert new AppVersion for Android
+	_, err = p.DbClient.AppVersion.Create().
+		SetVersion(req.Value.AndroidVersion).
+		//SetPlatformID("android").
+		SetPlatform(androidPlatform).
+		Save(ctx)
 	if err != nil {
-		log.Error().Err(err).Msg("An error occurred while writing to file")
+		log.Error().
+			Err(err).
+			Msg("An error occurred while inserting Android version into DB")
 		return nil, err
 	}
 
-	log.Info().
-		Str("new_android_version", req.Value.AndroidVersion).
-		Str("new_ios_version", req.Value.IosVersion).
-		Msg("Updated app versions in YAML")
+	// Fetch iOS platform ID
+	iosPlatform, err := p.DbClient.Platform.Query().Where(platform.IDEQ("ios")).Only(ctx)
+	if err != nil {
+		log.Error().
+			Err(err).
+			Msg("An error occurred while fetching iOS platform ID")
+		return nil, err
+	}
+
+	// Insert new AppVersion for iOS
+	_, err = p.DbClient.AppVersion.Create().
+		SetVersion(req.Value.IosVersion).
+		SetPlatform(iosPlatform).
+		Save(ctx)
+	if err != nil {
+		log.Error().
+			Err(err).
+			Msg("An error occurred while inserting iOS version into DB")
+		return nil, err
+	}
 
 	return &ogent.UpdateAppVersionsOK{
 		Ok: true,

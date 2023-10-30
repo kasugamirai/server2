@@ -36,7 +36,8 @@ const (
 
 var (
 	PublicOperations = map[string]bool{
-		OpGetVerifiedUserList: true,
+		OpGetVerifiedUserList:  true,
+		"GetLatestAppVersions": true,
 	}
 
 	TagList = []ogen.Tag{

@@ -43,12 +43,50 @@ type VerifiedUser struct{ ent.Schema }
 
 type TwitterProfile struct{ ent.Schema }
 type TwitterNote struct{ ent.Schema }
+type AppVersion struct{ ent.Schema }
+type Platform struct{ ent.Schema }
 
 // TwitterFetchHistory 存储profile获取历史等,
 // 可以用来追踪随时间变化的关注者数量, 历史签名, 历史头像等信息, 也算是可能重复获取的profile没有浪费
 type TwitterFetchHistory struct{ ent.Schema }
 
 type TwitterNotesFetchHistory struct{ ent.Schema }
+
+func (Platform) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("id").
+			Unique(),
+	}
+}
+
+func (Platform) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.To("app_versions", AppVersion.Type),
+	}
+}
+
+func (AppVersion) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("version").
+			//Unique().
+			Comment("Version string, e.g., v1.2.3"),
+		field.String("description").
+			Optional().
+			Comment("Description or changelog for this version"),
+		field.Time("release_date").
+			Default(time.Now).
+			Comment("Release date for this version"),
+	}
+}
+
+func (AppVersion) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.From("platform", Platform.Type).
+			Ref("app_versions").
+			Unique().
+			Required(),
+	}
+}
 
 func (VerifiedUser) Fields() []ent.Field {
 	return []ent.Field{

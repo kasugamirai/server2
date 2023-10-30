@@ -8,6 +8,7 @@ import (
 	"freefrom.space/nobot/base"
 	"freefrom.space/nobot/core"
 	"freefrom.space/nobot/core/migrate"
+	"freefrom.space/nobot/core/platform"
 	og "freefrom.space/nobot/ogent"
 	"freefrom.space/nobot/ogent/vp"
 	"github.com/go-chi/chi/v5"
@@ -156,6 +157,20 @@ var Api = &cli.Command{
 			} else {
 				log.Info().Msg("db migrate done")
 				return nil
+			}
+		}
+
+		c, err := entClient.Platform.Query().Where(platform.IDIn("android", "ios")).Count(context.Background())
+		if err != nil {
+			log.Fatal().Err(err).Msg("query db failed")
+		}
+		if c != 2 {
+			err = entClient.Platform.CreateBulk(
+				entClient.Platform.Create().SetID("android"),
+				entClient.Platform.Create().SetID("ios"),
+			).Exec(context.Background())
+			if err != nil {
+				log.Fatal().Err(err).Msg("")
 			}
 		}
 

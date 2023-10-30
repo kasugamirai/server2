@@ -63,12 +63,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "SecurityScheme": []
-          }
-        ]
+        }
       },
       "post": {
         "tags": [
