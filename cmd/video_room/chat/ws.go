@@ -161,6 +161,7 @@ func (h *WsHandler) OnPing(socket *gws.Conn, payload []byte) {
 	if err := socket.WritePong([]byte("pong")); err != nil {
 		log.Err(err).Msg("Failed to send pong response")
 	}
+	SendMsgToClient(socket, CmdSyncState, SyncStateNotify{PeerPingTime: 0, PeerOnline: true})
 
 	/*
 		ctx := context.Background()

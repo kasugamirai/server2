@@ -353,6 +353,17 @@ func (us *UserState) IsWaitingForStart() bool {
 	return false
 }
 
+func (us *UserState) IsWaitingForAcceptOrReject() bool {
+	us.mu.Lock()
+	defer us.mu.Unlock()
+
+	if us.Role == CallRoleCallee && us.RoomState == StateInit {
+		return true
+	}
+
+	return false
+}
+
 // Rejoin 有效时间内重连上来后,设置重连状态
 func (us *UserState) Rejoin(preUS *UserState) bool {
 	us.mu.Lock()

@@ -61,14 +61,42 @@ func (m *RoomUserMgr) UserOnline(wsc *gws.Conn) {
 	}
 
 	m.onlineUsers.Store(userState.Pubkey, wsc)
+
 	if userState.Role == CallRoleCaller {
-		userState.autoCancelTimer = time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+1), func() {
+		userState.autoCancelTimer = time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+5), func() {
 			m.CallerTimeoutCheck(wsc, userState)
 		})
-	} else {
-		userState.autoCancelTimer = time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+1), func() {
-			m.CalleeTimeoutCheck(wsc, userState)
-		})
+	} else if userState.Role == CallRoleCallee {
+		isCallerStillOnline := func() bool {
+			if callerPubKey, found := m.userMap.Load(userState.Pubkey); found {
+				if _, isInOnlineMap := m.onlineUsers.Load(callerPubKey); isInOnlineMap {
+					log.Info().Msg("caller is still online")
+					return true
+				} else {
+					log.Warn().Msg("caller is not found")
+					return false
+				}
+			} else {
+				log.Warn().
+					Str("callee", userState.Pubkey).
+					Msg("caller is not found in callee-caller map")
+				return false
+			}
+		}()
+		if isCallerStillOnline {
+			userState.autoCancelTimer = time.AfterFunc(time.Second*(CallerAutoTimeoutSeconds+2), func() {
+				m.CalleeTimeoutCheck(wsc, userState)
+			})
+		} else {
+			log.Info().
+				Str("callee", userState.Pubkey).
+				Msg("caller is offline, just send cancel & close")
+			SendMsgToClient(wsc, NotifyCancelChat, CancelChatNotify{
+				RoomID: userState.RoomID.String(),
+				Reason: "caller is not online",
+			})
+			wsc.WriteClose(1000, []byte("caller is not online"))
+		}
 	}
 
 	if cancel, found := m.waitingRestoreMap.Load(userState.Pubkey); found {
@@ -163,6 +191,7 @@ func (m *RoomUserMgr) UserOffline(wsc *gws.Conn) {
 // CallerTimeoutCheck 主叫 开始呼叫30秒之后, 如果没有接通 或者拒绝,则超时结束.
 // 主叫在线时会发来取消消息. 如果收不到服务器也自动做对应清理
 func (m *RoomUserMgr) CallerTimeoutCheck(wsc *gws.Conn, userState *UserState) {
+	log.Info().Msg("")
 	if userState.IsWaitingForCreate() {
 		wsc.WriteClose(1000, []byte("should create call"))
 	} else if userState.IsWaitingForStart() {
@@ -180,6 +209,13 @@ func (m *RoomUserMgr) CallerTimeoutCheck(wsc *gws.Conn, userState *UserState) {
 }
 
 func (m *RoomUserMgr) CalleeTimeoutCheck(wsc *gws.Conn, userState *UserState) {
+	if userState.IsWaitingForAcceptOrReject() {
+		SendMsgToClient(wsc, NotifyCancelChat, CancelChatNotify{
+			RoomID: userState.RoomID.String(),
+			Reason: "timeout auto cancel",
+		})
+		wsc.WriteClose(1000, []byte("callee timeout auto reject"))
+	}
 }
 
 func (m *RoomUserMgr) CreateCall(ctx context.Context,
