@@ -249,7 +249,7 @@ func fetchEventByTimeSpan(relayList []string, entClient *eve.Client,
 		Msg("fetch event by time span ok")
 }
 
-func saveEvent(ctx context.Context, ev *nostr.Event, client *eve.Client) error {
+func saveEvent(ctx context.Context, ev nostr.IncomingEvent, client *eve.Client) error {
 	pubkey, err := hex.DecodeString(ev.PubKey)
 	if err != nil {
 		return err
