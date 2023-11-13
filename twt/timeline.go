@@ -490,6 +490,10 @@ func SyncTwitterNostr(dbClient *core.Client, scraper *twitterscraper.Scraper,
 	// one pool for one profile, or else there may be error from relay
 	relayPool := nostr.NewSimplePool(context.Background())
 	for _, note := range noteList {
+		// skip RT
+		if note.IsRetweet {
+			continue
+		}
 		textEvent := NoteToEvent(note, profile)
 		publishOK, err := PublishSignedEventToRelay(context.Background(),
 			relayPool, relayList, textEvent)
