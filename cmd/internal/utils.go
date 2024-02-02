@@ -24,6 +24,7 @@ type (
 		AppMode string `env:"APP_MODE,default=dev"`
 		Verbose bool   `env:"VERBOSE,default=false"`
 		DbURL   string `env:"DB_URL,default=postgresql://postgres:postgres@127.0.0.1:5432/postgres?search_path=eve&connect_timeout=3"`
+		NatsURL string `env:"NATS_URL,default=nats://127.0.0.1:4222"`
 	}
 )
 
@@ -46,8 +47,10 @@ func GlobalConfig() *Config {
 		} else if config.AppMode == "local" {
 		} else if config.AppMode == "stg" {
 			config.DbURL = "postgresql://postgres:postgres@db.ccjehbluyfnt.ap-northeast-1.rds.amazonaws.com:5432/postgres?search_path=eve&connect_timeout=3"
+			config.NatsURL = "nats://54.238.170.183:4222"
 		} else if config.AppMode == "prod" {
 			config.DbURL = "postgresql://postgres:postgres@db.ccjehbluyfnt.ap-northeast-1.rds.amazonaws.com:5432/postgres?search_path=eve&connect_timeout=3"
+			config.NatsURL = "nats://54.238.170.183:4222"
 		} else {
 			log.Fatal().Msg("unknown app mode")
 		}

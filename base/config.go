@@ -18,6 +18,7 @@ type (
 		Verbose bool   `env:"VERBOSE,default=false"`
 		// DbURL      string `env:"DB_URL,default=postgresql://postgres:postgres@127.0.0.1:5432/postgres?search_path=public&connect_timeout=3"`
 		DbURL      string `env:"DB_URL,default=postgresql://postgres:postgres@127.0.0.1:5432/postgres?search_path=dev2&connect_timeout=3"`
+		NatsURL    string `env:"NATS_URL,default=nats://127.0.0.1:4222"`
 		ListenAddr string `env:"PORT,default=0.0.0.0:8192"`
 	}
 )

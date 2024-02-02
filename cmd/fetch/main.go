@@ -12,12 +12,15 @@ import (
 	"freefrom.space/nobot/eve/event"
 	"freefrom.space/nobot/eve/migrate"
 	"freefrom.space/nobot/eve/relay"
+	"github.com/nats-io/nats.go"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
 	"gopkg.in/yaml.v2"
 
+	"fmt"
 	"os"
+	"sync"
 	"time"
 	"unsafe"
 )
@@ -88,6 +91,42 @@ var (
 		"wss://relay.snort.social",
 	}
 )
+
+type NATSManager struct {
+	conn *nats.Conn
+	once sync.Once
+}
+
+var globalNATSManager = &NATSManager{}
+
+func (manager *NATSManager) GetNATSConn(natsURL string) *nats.Conn {
+	manager.once.Do(func() {
+		var err error
+		manager.conn, err = nats.Connect(natsURL,
+			nats.RetryOnFailedConnect(true),
+			nats.MaxReconnects(-1),
+			nats.ReconnectHandler(func(nc *nats.Conn) {
+				log.Info().Msgf("Reconnected to %s", nc.ConnectedUrl())
+			}),
+			nats.DisconnectHandler(func(nc *nats.Conn) {
+				log.Warn().Msg("Disconnected from NATS")
+			}),
+			nats.ClosedHandler(func(nc *nats.Conn) {
+				log.Error().Msg("NATS connection closed")
+			}),
+		)
+		if err != nil {
+			log.Fatal().Err(err).Msg("Failed to connect to NATS")
+		}
+	})
+	return manager.conn
+}
+
+func (manager *NATSManager) CloseNATSConn() {
+	if manager.conn != nil {
+		manager.conn.Close()
+	}
+}
 
 func main() {
 	internal.ConfigZeroLog()
@@ -276,6 +315,13 @@ func saveEvent(ctx context.Context, ev nostr.IncomingEvent, client *eve.Client) 
 	if err != nil {
 		return err
 	}
+
+	natsConn := globalNATSManager.GetNATSConn(internal.GlobalConfig().NatsURL)
+	subject := fmt.Sprintf("events.kind.%d", ev.Kind)
+	if err := natsConn.Publish(subject, []byte(ev.ID)); err != nil {
+		log.Error().Err(err).Msg("Failed to publish event ID to NATS")
+	}
+
 	return nil
 }
 
